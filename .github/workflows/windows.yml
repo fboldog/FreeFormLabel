@@ -1,0 +1,72 @@
+# Builds FreeformLabel for Windows. Every run keeps the zip as an artifact;
+# pushing a tag such as v0.1.0 also publishes it as a GitHub release.
+name: Windows package
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Test
+        run: uv run --locked --python 3.12 pytest -q
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: Build
+        run: >
+          uv run --locked --python 3.12 --group build
+          pyinstaller --noconfirm --windowed --name FreeformLabel freeformlabel/__main__.py
+
+      - name: Check that the program starts
+        shell: pwsh
+        run: |
+          $app = Start-Process dist/FreeformLabel/FreeformLabel.exe -PassThru
+          foreach ($i in 1..30) {
+            Start-Sleep 1
+            $app.Refresh()
+            if ($app.HasExited) { throw "Exited with code $($app.ExitCode)" }
+            if ($app.MainWindowTitle) { break }
+          }
+          $title = $app.MainWindowTitle
+          Stop-Process -Id $app.Id
+          # A startup crash shows an error window with a different title.
+          if ($title -notlike "*FreeformLabel*") { throw "Unexpected window: '$title'" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FreeformLabel-windows
+          path: dist/FreeformLabel
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish release
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name FreeformLabel-windows --dir FreeformLabel
+          zip -qr FreeformLabel-windows.zip FreeformLabel
+          gh release create "$GITHUB_REF_NAME" FreeformLabel-windows.zip --verify-tag --generate-notes
