@@ -17,8 +17,12 @@ as a PDF. There are no templates and no databases.
   own size.
 - **Margins for each side.** Set one margin for all sides, or four different ones.
 - **PDF export.** The page is the size of the label.
-- **Direct printing** on Linux and Windows, made for label printers such as the DYMO
+- **Printing** on Linux and Windows, made for label printers such as the DYMO
   LabelWriter 450.
+- **No DYMO driver needed.** The app can drive a LabelWriter 450
+  [by itself](#print-without-the-dymo-driver).
+- **Calibration from a photo.** Print a test label, take a photo of it, and the app
+  [sets the position and margins](#calibrate-the-printer).
 - **Copy and paste.** Text from a browser or word processor keeps its style.
 - **Markdown.** Open and export `.md` files.
 
@@ -26,9 +30,8 @@ as a PDF. There are no templates and no databases.
 
 ### Windows, without Python
 
-1. Open the **Actions** tab on GitHub and click the latest successful
-   **Windows package** run.
-2. Download `FreeformLabel-windows` (you must be signed in to GitHub).
+1. Open the [latest release](https://github.com/fboldog/FreeFormLabel/releases/latest).
+2. Download `FreeformLabel-windows.zip`.
 3. Unzip it and start `FreeformLabel.exe`. Keep all the files together.
 
 Windows may show a warning because the program is not signed. Choose
@@ -89,35 +92,26 @@ Use **File → Save** to keep the label and edit it later.
 
 ## Print without the DYMO driver
 
-A DYMO LabelWriter 450 can be driven by the app itself, so DYMO's software is not
-needed. In the print window, turn on **Print directly, without the DYMO driver**.
-You can then also set:
+The app can drive a DYMO LabelWriter 450 itself. This gives you more control over the
+print, and DYMO's software is not needed.
 
-- **Darkness**, from light to dark
-- **Quality**: fast, or fine for small text
-- **Position**: move the text a little if it is not centred. This is remembered for
-  each label size.
+![The print window with direct printing turned on](docs/print.png)
 
-**Calibrate…** centres the print and finds the best margins. Do it once for each label
-size:
+1. Click **Print** and choose your LabelWriter.
+2. Turn on **Print directly, without the DYMO driver**.
+3. Click **Calibrate…** the first time you use a label size.
+4. Click **Print**.
 
-1. Print the test pattern from the calibration window.
-2. Lay the label flat, best on something dark, and take a photo from straight above.
-3. Click **Measure from a photo…**, open the photo and click the four round targets.
-4. The app marks the edges of the label. Drag a line if it is not on the edge.
-5. Click **Use this**, then **Apply**.
+| Setting | What it does |
+|---|---|
+| Darkness | From light to dark |
+| Quality | Fast, or fine for small text |
+| Move right, Move down | Moves the print a little. Use a minus sign for left or up. |
 
-You can also measure the four gaps between the frame and the edges of the label with a
-ruler and type them in. Labels shorter than 30 mm or lower than 20 mm have no room for
-the targets, so use a ruler there.
+The position is remembered for each label size.
 
-The app then sets the position and the margins, and uses them again the next time you
-choose this label size.
-
-On the test pattern, each ruler starts at the label edge, with a mark every 1 mm and a
-number at 5 mm. Missing marks show where the printer cannot print.
-
-This works for the LabelWriter 400 and 450, but not for the 4XL, 550 or 5XL.
+Direct printing is tested with the LabelWriter 450. The LabelWriter 400 uses the same
+commands, but is not tested. The 4XL, 550 and 5XL are not supported.
 
 ### Windows without DYMO software
 
@@ -138,13 +132,43 @@ Add-Printer -Name "DYMO 450 direct" -DriverName "Generic / Text Only" -PortName 
 Choose **DYMO 450 direct** in the app's print window. Do not print to it from other
 programs: they would send plain text.
 
+These steps are not tested yet on a computer that never had DYMO's software.
+
+## Calibrate the printer
+
+Every printer places the print a little differently. Calibration centres it and finds the
+smallest margins, so you can use as much of the label as possible. It works with direct
+printing. Do it once for each label size.
+
+![The app has found the edges of a label in a photo](docs/calibrate.png)
+
+*The green lines mark the edges the app found. This example uses a simulated photo.*
+
+1. In the print window, click **Calibrate…**, then **Print test pattern**.
+2. Lay the label flat, best on something dark, and take a photo from straight above.
+3. Copy the photo to your computer as JPEG or PNG.
+4. Click **Measure from a photo…**, open the photo and click the four round targets, in
+   any order.
+5. The app marks the edges of the label. Drag a line if it is not on the edge.
+6. Click **Use this**, then **Apply**.
+
+The app sets the position and the margins, and uses them again the next time you choose
+this label size. Each computer keeps its own settings.
+
+**Without a photo:** measure the four gaps between the frame and the edges of the label
+with a ruler, and type them in. Small labels, under 30 mm wide or 20 mm high, have no room
+for the targets, so use a ruler for those.
+
+**Reading the test pattern:** each ruler starts at the label edge, with a mark every 1 mm
+and a number at 5 mm. Missing marks show where the printer cannot print.
+
 ## Good to know
 
 - **Auto-fit** resizes the text when you change the label size. Turn it off to
   keep your font sizes.
 - Label printers cannot print right up to the edge. The print window warns you if
-  some text would be cut off, and shows the smallest margins you can use. To set
-  them, turn off **Same on all sides** and enter each one.
+  some text would be cut off, and shows the smallest margins you can use. Calibration
+  sets them for you. To enter them yourself, turn off **Same on all sides**.
 - When you print a PDF, choose the right label in the printer settings and print at
   100% or "actual size".
 - Markdown files do not keep fonts, sizes or alignment. Save a `.label` file if you
@@ -164,7 +188,8 @@ Build the Windows program on Windows. The result is in `dist\FreeformLabel`:
 uv run --group build pyinstaller --windowed --name FreeformLabel --icon packaging/freeformlabel.ico --add-data freeformlabel/icon.png:freeformlabel freeformlabel/__main__.py
 ```
 
-GitHub builds it on every push to `main`. To publish a release, push a version tag
-such as `v0.1.0`.
+GitHub builds it on every push to `main`. To publish a release, change the version
+in `pyproject.toml`, run `uv lock`, commit both files, and push a version tag such as
+`v0.3.0`.
 
 To add a label size, edit `freeformlabel/labels.py`.
