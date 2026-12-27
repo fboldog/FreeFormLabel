@@ -6,12 +6,13 @@ import os
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-    QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
+    QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox,
 )
 
 from . import dymo450, printing
 from .editor import Margins
+from .photodialog import PhotoDialog, load_photo, photo_filter
 from .settings import save_margins, settings
 from .testpattern import FRAME_MM, TestPattern
 
@@ -197,14 +198,17 @@ class PrintDialog(QDialog):
         limits = printing.smallest_margins(self.view, self.current, self.shift())
         return Margins(*(max(FRAME_MM, math.ceil(limit + 0.5)) for limit in limits))
 
-    def print_pattern(self) -> bool:
-        """Print the pattern with the current settings; the window stays open."""
+    def pattern(self) -> TestPattern:
         width, height = self.view.width_mm, self.view.height_mm
         lines = [f"{self.code or 'Custom'} · {width:g} × {height:g} mm",
                  f"{self.density.currentText()} · {self.quality.currentText()}",
                  "Right {:+.1f} · Down {:+.1f} mm".format(*self.shift())]
+        return TestPattern(width, height, lines, self.frame())
+
+    def print_pattern(self) -> bool:
+        """Print the pattern with the current settings; the window stays open."""
         try:
-            self._send_direct(TestPattern(width, height, lines, self.frame()), 1)
+            self._send_direct(self.pattern(), 1)
         except OSError as error:
             QMessageBox.critical(self, "Cannot print", str(error))
             return False
@@ -244,15 +248,25 @@ class CalibrateDialog(QDialog):
         intro = QLabel(wordWrap=True, text=(
             "<p><b>1.</b> Print the test pattern. If you just printed one, check that it says "
             "<b>Right {:+.1f} · Down {:+.1f} mm</b>.</p>"
-            "<p><b>2.</b> Lay the label flat. With a ruler, measure from each side of the frame "
-            "to the nearest edge of the label, and enter the four gaps.</p>").format(*self.shift))
+            "<p><b>2.</b> Lay the label flat. Take a photo from straight above, or measure with a "
+            "ruler from each side of the frame to the nearest edge of the label.</p>"
+        ).format(*self.shift))
         test = QPushButton("Print test pattern")
         test.setAutoDefault(False)
         test.clicked.connect(print_dialog.print_pattern)
 
         form = QFormLayout(self)
         form.addRow(intro)
-        form.addRow("", test)
+        self.photo = QPushButton("Measure from a photo…")
+        self.photo.setAutoDefault(False)
+        self.photo.clicked.connect(self._choose_photo)
+        self.photo.setEnabled(bool(print_dialog.pattern().targets()))
+        if not self.photo.isEnabled():
+            self.photo.setToolTip("This label is too small for the targets a photo needs")
+        row = QHBoxLayout()
+        row.addWidget(test)
+        row.addWidget(self.photo)
+        form.addRow("", row)
         self.gaps = []
         for side, inset in self.frame._asdict().items():
             spin = QDoubleSpinBox(minimum=0, maximum=20, singleStep=0.1, decimals=1)
@@ -278,6 +292,20 @@ class CalibrateDialog(QDialog):
         self.setMinimumWidth(440)
         self.gaps[0].setFocus()
         self._calculate()
+
+    def _choose_photo(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Photo of the test pattern", "", photo_filter())
+        if not path:
+            return
+        try:
+            photo = load_photo(path)
+        except OSError as error:
+            QMessageBox.critical(self, "Cannot open the photo", str(error))
+            return
+        dialog = PhotoDialog(self, photo, self.print_dialog.pattern())
+        if dialog.exec():
+            for spin, gap in zip(self.gaps, dialog.gaps()):
+                spin.setValue(gap)
 
     def _calculate(self):
         # How much wider each gap is than it should be. Half the difference between

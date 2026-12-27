@@ -37,8 +37,7 @@ class TestPattern:
         def length(inset, size):
             return min(max(RULER_MM, inset + 2), size / 2 - 1)
 
-        first = min(self.frame.left + 6, width / 3)  # clear of the targets
-        last = width - min(self.frame.right + 6, width / 3)
+        first, last = self.ruler_positions()
         self._ruler(painter, QPointF(0, height / 2), QPointF(1, 0),
                     length(self.frame.left, width))
         self._ruler(painter, QPointF(width, height / 2), QPointF(-1, 0),
@@ -57,6 +56,12 @@ class TestPattern:
         self._text(painter, QRectF(left, frame.top() + 0.5, width - 2 * left,
                                    frame.height() - 1))
         painter.restore()
+
+    def ruler_positions(self) -> tuple[float, float]:
+        """Across the label: the top ruler and the bottom ruler, clear of the targets."""
+        third = self.width_mm / 3
+        return (min(self.frame.left + 6, third),
+                self.width_mm - min(self.frame.right + 6, third))
 
     def targets(self) -> list[QPointF]:
         """Points of known position near the corners, to measure a photo by (mm).

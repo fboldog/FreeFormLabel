@@ -102,9 +102,14 @@ You can then also set:
 size:
 
 1. Print the test pattern from the calibration window.
-2. Lay the label flat and measure the four gaps between the frame and the edges of the
-   label with a ruler.
-3. Enter the gaps and click **Apply**.
+2. Lay the label flat, best on something dark, and take a photo from straight above.
+3. Click **Measure from a photo…**, open the photo and click the four round targets.
+4. The app marks the edges of the label. Drag a line if it is not on the edge.
+5. Click **Use this**, then **Apply**.
+
+You can also measure the four gaps between the frame and the edges of the label with a
+ruler and type them in. Labels shorter than 30 mm or lower than 20 mm have no room for
+the targets, so use a ruler there.
 
 The app then sets the position and the margins, and uses them again the next time you
 choose this label size.
