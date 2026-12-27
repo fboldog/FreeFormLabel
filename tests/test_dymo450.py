@@ -7,12 +7,13 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QRectF, QSettings, Qt
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtTest import QTest
 
 from freeformlabel import dymo450, printing
 from freeformlabel.app import PrintDialog
+from freeformlabel.editor import MM
 from freeformlabel.testpattern import TestPattern
 from test_app import app, pick, type_text, window  # noqa: F401  (fixtures)
 
@@ -218,3 +219,41 @@ def test_installed_printers(tmp_path, monkeypatch):
     server.shutdown()
     server.server_close()
     assert printing.installed_printers() == ["HP", "Old"]
+
+
+@pytest.mark.parametrize("code, shift", [("11354", (-0.4, -0.5)), ("11354", (0, 0)),
+                                         ("99010", (0, 0)), ("99010", (0.7, -0.3))])
+def test_smallest_margins_are_just_enough(window, code, shift):  # noqa: F811
+    """A solid block inside these margins prints whole; 0.3 mm further out it does not."""
+    pick(window, code)
+    stock = dymo450.media(code, window.view.width_mm, window.view.height_mm)
+    smallest = printing.smallest_margins(window.view, stock, shift)
+
+    class Block:
+        width_mm, height_mm = window.view.width_mm, window.view.height_mm
+
+        def __init__(self, left, top, right, bottom):
+            self.area = QRectF(left * MM, top * MM, (self.width_mm - left - right) * MM,
+                               (self.height_mm - top - bottom) * MM)
+
+        def paint_text(self, painter):
+            painter.fillRect(self.area, Qt.GlobalColor.black)
+
+    def printed_mm(block):
+        left, right, top, bottom = ink(decode(dymo450.encode(block, stock, shift_mm=shift))[1][0])
+        size = [(right - left + 1) / 300 * 25.4, (bottom - top + 1) / 300 * 25.4]
+        return size if code == "11354" else size[::-1]
+
+    whole = Block(*smallest)
+    assert printed_mm(whole) == pytest.approx(
+        [whole.area.width() / MM, whole.area.height() / MM], abs=0.12)
+    for side in range(4):
+        if smallest[side] >= 0.3:
+            wider = Block(*[mm - 0.3 * (i == side) for i, mm in enumerate(smallest)])
+            wanted = [wider.area.width() / MM, wider.area.height() / MM][side % 2]
+            assert printed_mm(wider)[side % 2] < wanted - 0.1
+
+
+def test_smallest_margins_on_11354(window):  # noqa: F811
+    stock = dymo450.media("11354", 57, 32)
+    assert printing.smallest_margins(window.view, stock, (-0.4, -0.5)) == (1.4, 2.2, 0, 1.2)

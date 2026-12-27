@@ -5,6 +5,7 @@ the PDF paints this very layout. That is what makes the editor WYSIWYG.
 """
 
 import math
+from typing import NamedTuple
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import (
@@ -37,6 +38,15 @@ def pdf_writer(path: str, size: QSizeF, unit: QPageSize.Unit) -> QPdfWriter:
     writer.setPageSize(QPageSize(size, unit, "Label", QPageSize.SizeMatchPolicy.ExactMatch))
     writer.setPageMargins(QMarginsF(0, 0, 0, 0))
     return writer
+
+
+class Margins(NamedTuple):
+    """Blank edges in mm."""
+
+    left: float
+    top: float
+    right: float
+    bottom: float
 
 
 class LabelText(QGraphicsTextItem):
@@ -107,19 +117,25 @@ class LabelView(QGraphicsView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
-        self.width_mm, self.height_mm, self.margin_mm = 57.0, 32.0, 2.0
+        self.width_mm, self.height_mm = 57.0, 32.0
+        self.margins = Margins(2.0, 2.0, 2.0, 2.0)
         self.valign = MIDDLE
         self.paper = self.scene().addRect(QRectF())
         self.paper.setBrush(QColor("white"))
+        self.guide = self.scene().addRect(QRectF())  # shows the margins on screen only
+        guide_pen = QPen(QColor("#c3cad4"), 1, Qt.PenStyle.DashLine)
+        guide_pen.setCosmetic(True)
+        self.guide.setPen(guide_pen)
         self.text = LabelText()
+        self.text.document().setDocumentMargin(0)  # the item's position makes the margins
         self.scene().addItem(self.text)
         self.text.document().contentsChanged.connect(self.relayout)
         self.relayout()
 
     # --- geometry ---------------------------------------------------------
 
-    def set_geometry(self, width_mm: float, height_mm: float, margin_mm: float) -> None:
-        self.width_mm, self.height_mm, self.margin_mm = width_mm, height_mm, margin_mm
+    def set_geometry(self, width_mm: float, height_mm: float, margins: Margins) -> None:
+        self.width_mm, self.height_mm, self.margins = width_mm, height_mm, margins
         self.relayout()
         self.zoom_to_label()
 
@@ -127,28 +143,31 @@ class LabelView(QGraphicsView):
         self.valign = valign
         self.relayout()
 
-    def relayout(self) -> None:
-        width, height = self.width_mm * MM, self.height_mm * MM
-        doc = self.text.document()
-        margin = self.margin_mm * MM
-        if doc.documentMargin() != margin:
-            doc.setDocumentMargin(margin)
-        if self.text.textWidth() != width:
-            self.text.setTextWidth(width)
+    def text_area(self) -> QRectF:
+        """The label inside its margins, in layout units; never narrower than 1 mm."""
+        left, top, right, bottom = self.margins
+        return QRectF(left * MM, top * MM, max(1, self.width_mm - left - right) * MM,
+                      max(0, self.height_mm - top - bottom) * MM)
 
-        spare = height - doc.size().height()
+    def relayout(self) -> None:
+        area = self.text_area()
+        if self.text.textWidth() != area.width():
+            self.text.setTextWidth(area.width())
+
+        spare = area.height() - self.text.document().size().height()
         # Overflowing text always starts at the top, so its start stays visible.
         factor = {TOP: 0, MIDDLE: 0.5, BOTTOM: 1}[self.valign] if spare > 0 else 0
-        self.text.setPos(0, spare * factor)
+        self.text.setPos(area.left(), area.top() + spare * factor)
 
-        self.paper.setRect(0, 0, width, height)
+        self.paper.setRect(0, 0, self.width_mm * MM, self.height_mm * MM)
+        self.guide.setRect(area)
         pen = QPen(QColor("#d32f2f" if self.overflows() else "#555555"), 2)
         pen.setCosmetic(True)
         self.paper.setPen(pen)
         self.changed.emit()
 
     def overflows(self) -> bool:
-        return self.text.document().size().height() > self.height_mm * MM + 0.01
+        return self.text.document().size().height() > self.text_area().height() + 0.01
 
     def zoom_to_label(self) -> None:
         rect = self.paper.rect()
@@ -242,11 +261,12 @@ class LabelView(QGraphicsView):
         max_lines = max_lines or self.line_count()
         trial = doc.clone()
         self.text.prepare(trial)
-        trial.setTextWidth(self.width_mm * MM)
+        area = self.text_area()
+        trial.setTextWidth(area.width())
 
         def fits(scale):
             apply(trial, scale)
-            return self.line_count(trial) <= max_lines and trial.size().height() <= self.height_mm * MM
+            return self.line_count(trial) <= max_lines and trial.size().height() <= area.height()
 
         sizes = [size for _, _, size in runs]
         low, high = MIN_PT / max(sizes), MAX_PT / min(sizes)
@@ -288,7 +308,8 @@ class LabelView(QGraphicsView):
             "version": 1,
             "width_mm": self.width_mm,
             "height_mm": self.height_mm,
-            "margin_mm": self.margin_mm,
+            "margin_mm": max(self.margins),  # for versions before 0.2
+            "margins_mm": self.margins._asdict(),
             "valign": self.valign,
             "html": self.text.document().toHtml(),
         }
@@ -296,11 +317,15 @@ class LabelView(QGraphicsView):
     def load_dict(self, data: dict) -> None:
         # Read everything first, so a bad file leaves the label untouched.
         width, height = float(data["width_mm"]), float(data["height_mm"])
-        margin, valign, html = float(data["margin_mm"]), data["valign"], data["html"]
-        if not (5 <= width <= 300 and 5 <= height <= 300 and 0 <= margin <= 20):
+        if "margins_mm" in data:
+            margins = Margins(*(float(data["margins_mm"][side]) for side in Margins._fields))
+        else:
+            margins = Margins(*[float(data["margin_mm"])] * 4)
+        valign, html = data["valign"], data["html"]
+        if not (5 <= width <= 300 and 5 <= height <= 300 and all(0 <= margin <= 20 for margin in margins)):
             raise ValueError("label size out of range")
         if valign not in (TOP, MIDDLE, BOTTOM) or not isinstance(html, str):
             raise ValueError("not a label file")
         self.valign = valign
         self.text.document().setHtml(html)
-        self.set_geometry(width, height, margin)
+        self.set_geometry(width, height, margins)

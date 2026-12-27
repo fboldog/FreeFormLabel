@@ -6,6 +6,7 @@ the page is built exactly as the driver defines it, with the label turned to
 match, and nothing scales it afterwards.
 """
 
+import math
 import os
 import shutil
 import subprocess
@@ -188,6 +189,22 @@ def write_pages(view, media: Media, path: str, copies: int = 1) -> None:
         painter.restore()
     if not painter.end():
         raise OSError(f"Cannot write to {path}")
+
+
+def smallest_margins(view, media: Media, shift_mm=(0.0, 0.0)):
+    """The smallest margins (mm, as the label is read) that keep all text printable."""
+    from .editor import Margins
+    left, top, right, bottom = (points / 72 * 25.4 for points in (
+        media.margins.left(), media.margins.top(), media.margins.right(), media.margins.bottom()))
+    width, height = media.width / 72 * 25.4, media.height / 72 * 25.4
+    if (view.width_mm > view.height_mm) != (media.width > media.height):  # turned, see paint_label
+        left, top, right, bottom = bottom, left, top, right
+        width, height = height, width
+    # The label is centred on the driver's paper, which can differ a little in size.
+    beside, above = (width - view.width_mm) / 2, (height - view.height_mm) / 2
+    needed = (left - beside - shift_mm[0], top - above - shift_mm[1],
+              right - beside + shift_mm[0], bottom - above + shift_mm[1])
+    return Margins(*(max(0, math.ceil(round(mm * 10, 3)) / 10) for mm in needed))
 
 
 def is_clipped(view, media: Media, shift_mm=(0.0, 0.0)) -> bool:

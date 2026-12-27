@@ -1,3 +1,4 @@
+import json
 import os
 import re
 
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from freeformlabel import printing
 from freeformlabel.app import MainWindow
+from freeformlabel.editor import MM
 from freeformlabel.markdown import to_markdown
 
 
@@ -279,7 +281,7 @@ def test_choose_media():
 def test_clipping_uses_the_printers_blank_edges(window):
     pick(window, "99010")
     media = printing.choose_media(SIZES, "99010", 89, 28)._replace(margins=QMarginsF(4, 16, 3, 4))
-    window.margin_spin.setValue(2)
+    window.margin_spins["left"].setValue(2)
     window.auto_fit.setChecked(False)
     type_text(window, "Hi")
     assert not printing.is_clipped(window.view, media)  # left edge: narrow blank
@@ -345,3 +347,60 @@ def test_windows_driver(window, tmp_path):
             return
         QTest.qWait(500)
     pytest.fail("the Windows driver wrote no file")
+
+
+def margins(window):
+    return tuple(spin.value() for spin in window.margin_spins.values())
+
+
+def test_linked_and_separate_margins(window):
+    type_text(window, "Hi")
+    window.margin_spins["top"].setValue(3)
+    assert margins(window) == tuple(window.view.margins) == (3, 3, 3, 3)
+    window.link_margins.setChecked(False)
+    window.margin_spins["left"].setValue(1.4)
+    window.margin_spins["right"].setValue(0)
+    assert margins(window) == tuple(window.view.margins) == (1.4, 3, 0, 3)
+    area = window.view.text_area()
+    assert (area.left() / MM, area.width() / MM) == pytest.approx((1.4, 55.6))
+    assert window.view.text.pos().x() == area.left()
+    assert not window.view.overflows()
+    window.link_margins.setChecked(True)
+    assert margins(window) == (1.4,) * 4
+
+
+def test_vertical_alignment_uses_the_margins(window):
+    type_text(window, "Hi")
+    window.link_margins.setChecked(False)
+    window.margin_spins["top"].setValue(5)
+    window.margin_spins["bottom"].setValue(1)
+    height = window.doc.size().height()
+    for valign, expected in (("top", 5 * MM), ("bottom", 31 * MM - height),
+                             ("middle", (5 + 31) / 2 * MM - height / 2)):
+        window._set_valign(valign)
+        assert window.view.text.pos().y() == pytest.approx(expected)
+
+
+def test_margins_are_saved(window, tmp_path):
+    type_text(window, "Hi")
+    window.link_margins.setChecked(False)
+    window.margin_spins["left"].setValue(1.4)
+    path = tmp_path / "x.label"
+    window._write(path)
+    window.link_margins.setChecked(True)
+    window.load(path)
+    assert margins(window) == (1.4, 2, 2, 2) and not window.link_margins.isChecked()
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["margins_mm"]  # a file from the first version
+    path.write_text(json.dumps({**data, "margin_mm": 1.5}))
+    window.load(path)
+    assert margins(window) == (1.5,) * 4 and window.link_margins.isChecked()
+
+
+def test_margins_larger_than_the_label(window):
+    type_text(window, "Hi")
+    pick(window, "11353")
+    window.margin_spins["left"].setValue(20)
+    assert window.view.overflows()
+    window.view.fit_text()

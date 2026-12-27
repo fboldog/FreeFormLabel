@@ -15,6 +15,7 @@ as a PDF. There are no templates and no databases.
   resized to fit.
 - **Known label sizes.** DYMO (11354, 99010, 99012 and more), Brother DK, or your
   own size.
+- **Margins for each side.** Set one margin for all sides, or four different ones.
 - **PDF export.** The page is the size of the label.
 - **Direct printing** on Linux and Windows, made for label printers such as the DYMO
   LabelWriter 450.
@@ -102,8 +103,8 @@ You can then also set:
 - The frame should be 3 mm from every edge of the label. If the left gap is 4 mm and
   the right gap is 2 mm, set **Move right** to -1 mm.
 - Each ruler starts at the label edge, with a mark every 1 mm and a number at 5 mm.
-  Missing marks show how close to the edge the printer can print. Use a margin at
-  least that big.
+  Missing marks show how close to the edge the printer can print. The print
+  window shows the smallest margins, including your position settings.
 
 This works for the LabelWriter 400 and 450, but not for the 4XL, 550 or 5XL.
 
@@ -131,7 +132,8 @@ programs: they would send plain text.
 - **Auto-fit** resizes the text when you change the label size. Turn it off to
   keep your font sizes.
 - Label printers cannot print right up to the edge. The print window warns you if
-  some text would be cut off.
+  some text would be cut off, and shows the smallest margins you can use. To set
+  them, turn off **Same on all sides** and enter each one.
 - When you print a PDF, choose the right label in the printer settings and print at
   100% or "actual size".
 - Markdown files do not keep fonts, sizes or alignment. Save a `.label` file if you

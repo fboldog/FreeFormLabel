@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import dymo450, printing
-from .editor import BOTTOM, MAX_PT, MIDDLE, MIN_PT, TOP, LabelView
+from .editor import BOTTOM, MAX_PT, MIDDLE, MIN_PT, TOP, LabelView, Margins
 from .labels import DEFAULT_CODE, LABELS
 from .markdown import to_html, to_markdown
 from .paste import insert_html
@@ -154,7 +154,11 @@ class PrintDialog(QDialog):
         if not media.exact:
             text += f"\n⚠ {unknown}"
         if printing.is_clipped(self.view, media, clipped_with):
-            text += "\n⚠ Some text is on the edge this printer cannot print. Increase the margin."
+            text += "\n⚠ Some text is on the edge this printer cannot print. Increase the margins."
+        if media.exact:
+            smallest = printing.smallest_margins(self.view, media, clipped_with)
+            text += "\nSmallest margins: " + ", ".join(
+                f"{side} {mm:g}" for side, mm in smallest._asdict().items()) + " mm"
         self.info.setText(text)
 
     def print(self) -> str:
@@ -203,6 +207,8 @@ class MainWindow(QMainWindow):
 
         self._build_file_menu()
         self._build_label_bar()
+        self.addToolBarBreak()
+        self._build_margin_bar()
         self.addToolBarBreak()
         self._build_format_bar()
 
@@ -276,12 +282,10 @@ class MainWindow(QMainWindow):
 
         self.width_spin = self._mm_spin(5, 300, 1)
         self.height_spin = self._mm_spin(5, 300, 1)
-        self.margin_spin = self._mm_spin(0, 20, 0.5)
-        self.margin_spin.setValue(self.view.margin_mm)
         self.auto_fit = QCheckBox("Auto-fit")
         self.auto_fit.setChecked(True)
         self.auto_fit.setToolTip("Rescale the text whenever the label size changes")
-        for spin in (self.width_spin, self.height_spin, self.margin_spin):
+        for spin in (self.width_spin, self.height_spin):
             spin.valueChanged.connect(self._geometry_edited)
 
         bar.addWidget(QLabel(" Label: "))
@@ -291,10 +295,41 @@ class MainWindow(QMainWindow):
         bar.addWidget(QLabel("  Height: "))
         bar.addWidget(self.height_spin)
         bar.addAction(self._action("⟳ Rotate", self._rotate, tip="Swap width and height"))
-        bar.addWidget(QLabel("  Margin: "))
-        bar.addWidget(self.margin_spin)
         bar.addSeparator()
         bar.addWidget(self.auto_fit)
+
+    def _build_margin_bar(self):
+        bar = QToolBar("Margins", movable=False)
+        self.addToolBar(bar)
+        bar.addWidget(QLabel(" Margins: "))
+        self.margin_spins = {}
+        for side, value in self.view.margins._asdict().items():
+            spin = self._mm_spin(0, 20, 0.5)
+            spin.setValue(value)
+            spin.valueChanged.connect(self._margin_edited)
+            self.margin_spins[side] = spin
+            bar.addWidget(QLabel(f"  {side.capitalize()}: "))
+            bar.addWidget(spin)
+        self.link_margins = QCheckBox("Same on all sides")
+        self.link_margins.setChecked(True)
+        self.link_margins.setToolTip("Changing one margin changes all four")
+        self.link_margins.toggled.connect(self._link_toggled)
+        bar.addSeparator()
+        bar.addWidget(self.link_margins)
+
+    def _show_margins(self, margins):
+        for spin, value in zip(self.margin_spins.values(), margins):
+            with QSignalBlocker(spin):
+                spin.setValue(value)
+
+    def _margin_edited(self, value):
+        if self.link_margins.isChecked():
+            self._show_margins([value] * 4)
+        self._geometry_edited()
+
+    def _link_toggled(self, linked):
+        if linked:
+            self._margin_edited(self.margin_spins["left"].value())
 
     def _build_format_bar(self):
         bar = QToolBar("Format", movable=False)
@@ -368,7 +403,7 @@ class MainWindow(QMainWindow):
     def _geometry_edited(self, _value=None):
         lines = self.view.line_count()  # before a narrower label wraps the text
         self.view.set_geometry(self.width_spin.value(), self.height_spin.value(),
-                               self.margin_spin.value())
+                               Margins(*(s.value() for s in self.margin_spins.values())))
         if self.auto_fit.isChecked():
             self.view.fit_text(lines)
         self._match_combo()
@@ -496,9 +531,11 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError, KeyError, TypeError) as error:
             self._error("Cannot open label", f"{path}\n\n{error}")
             return
+        self._show_margins(self.view.margins)
+        with QSignalBlocker(self.link_margins):
+            self.link_margins.setChecked(len(set(self.view.margins)) == 1)
         for spin, value in ((self.width_spin, self.view.width_mm),
-                            (self.height_spin, self.view.height_mm),
-                            (self.margin_spin, self.view.margin_mm)):
+                            (self.height_spin, self.view.height_mm)):
             with QSignalBlocker(spin):
                 spin.setValue(value)
         self._match_combo()
