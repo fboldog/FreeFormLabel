@@ -58,6 +58,46 @@ Use **File → Save** to keep the label and edit it later.
 | Ctrl+E | Export PDF |
 | Ctrl+P | Print |
 
+## Print without the DYMO driver
+
+A DYMO LabelWriter 450 can be driven by the app itself, so DYMO's software is not
+needed. In the print window, turn on **Print directly, without the DYMO driver**.
+You can then also set:
+
+- **Darkness**, from light to dark
+- **Quality**: fast, or fine for small text
+- **Position**: move the text a little if it is not centred. This is remembered for
+  each label size.
+
+**Print test pattern** prints one label that helps you set the position:
+
+- The frame should be 3 mm from every edge of the label. If the left gap is 4 mm and
+  the right gap is 2 mm, set **Move right** to -1 mm.
+- Each ruler starts at the label edge, with a mark every 1 mm and a number at 5 mm.
+  Missing marks show how close to the edge the printer can print. Use a margin at
+  least that big.
+
+This works for the LabelWriter 400 and 450, but not for the 4XL, 550 or 5XL.
+
+### Windows without DYMO software
+
+Windows still needs a printer entry to send the data to. Connect the printer, open
+PowerShell **as administrator**, and find its USB port:
+
+```
+Get-PrinterPort | Where-Object Name -like "USB*"
+```
+
+Then create the entry. Change `USB001` if your port has another name:
+
+```
+Add-PrinterDriver -Name "Generic / Text Only"
+Add-Printer -Name "DYMO 450 direct" -DriverName "Generic / Text Only" -PortName "USB001"
+```
+
+Choose **DYMO 450 direct** in the app's print window. Do not print to it from other
+programs: they would send plain text.
+
 ## Good to know
 
 - **Auto-fit** resizes the text when you change the label size. Turn it off to

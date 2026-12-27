@@ -1,22 +1,25 @@
 """Main window: toolbars, file handling and startup."""
 
 import json
+import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QSettings, QSignalBlocker, Qt
 from PySide6.QtGui import QAction, QActionGroup, QFont, QKeySequence, QTextCharFormat
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
-    QFontComboBox, QFormLayout, QLabel, QMainWindow, QMessageBox, QSpinBox, QToolBar,
+    QFontComboBox, QFormLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
+    QSpinBox, QToolBar,
 )
 
-from . import printing
+from . import dymo450, printing
 from .editor import BOTTOM, MAX_PT, MIDDLE, MIN_PT, TOP, LabelView
 from .labels import DEFAULT_CODE, LABELS
 from .markdown import to_html, to_markdown
 from .paste import insert_html
+from .testpattern import FRAME_MM, TestPattern
 
 FILTER = "Labels (*.label)"
 MARKDOWN = (".md", ".markdown")
@@ -24,50 +27,169 @@ OPEN_FILTER = "Labels and Markdown (*.label *.md *.markdown);;Labels (*.label);;
 
 
 class PrintDialog(QDialog):
-    """Choose printer and copies; shows the paper the driver will use."""
+    """Choose printer and copies; shows the paper that will be used.
+
+    A LabelWriter 450 can also be driven directly, with settings of its own.
+    They are remembered, the position separately for each label size.
+    """
 
     def __init__(self, parent, view, code):
         super().__init__(parent)
         self.setWindowTitle("Print label")
-        names = QPrinterInfo.availablePrinterNames()
         self.view, self.code = view, code
+        self.settings = QSettings("FreeformLabel", "FreeformLabel")
         self.media = {}  # filled when a printer is chosen: asking offline ones is slow
+        names = printing.installed_printers()
         self.printer = QComboBox()
         self.printer.addItems(names)
-        self.printer.setCurrentText(printing.default_printer())
+        saved = self.settings.value("printer", "")
+        if saved and saved not in names and os.name != "nt":
+            names = self._search_network()  # it was found on the network last time
+        self.printer.setCurrentText(saved if saved in names else printing.default_printer(names))
+        self.search = QPushButton("Search network")
+        self.search.setAutoDefault(False)  # Enter prints
+        self.search.setToolTip("Also list printers that are not set up on this computer")
+        self.search.clicked.connect(self._search_network)
+        self.search.setVisible(os.name != "nt")  # Windows lists only installed printers
+        printer_row = QHBoxLayout()
+        printer_row.addWidget(self.printer, 1)
+        printer_row.addWidget(self.search)
         self.copies = QSpinBox(minimum=1, maximum=999)
         self.info = QLabel(wordWrap=True)
+
+        self.direct = QCheckBox("Print directly, without the DYMO driver")
+        self.direct.setToolTip("For the LabelWriter 450 family only")
+        self.density = QComboBox()
+        self.density.addItems(list(dymo450.DENSITIES))
+        self.density.setCurrentText(self.settings.value("dymo450/density", "Normal"))
+        self.quality = QComboBox()
+        self.quality.addItems(list(dymo450.QUALITIES))
+        self.quality.setCurrentText(self.settings.value("dymo450/quality", "Text (fast)"))
+        self.size_key = "dymo450/shift/{:g}x{:g}".format(*sorted((view.width_mm, view.height_mm)))
+        self.right, self.down = (self._shift_spin(side) for side in ("right", "down"))
+        self.right.setToolTip("Negative numbers move the text left")
+        self.down.setToolTip("Negative numbers move the text up")
+
+        self.test = QPushButton("Print test pattern")
+        self.test.setAutoDefault(False)
+        self.test.setToolTip("Prints one label with rulers, to find the blank edges and centre the text")
+        self.test.clicked.connect(self._print_test)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.ok = buttons.addButton("Print", QDialogButtonBox.ButtonRole.AcceptRole)
-        self.ok.setDefault(True)
-        self.ok.setEnabled(bool(names))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
         form = QFormLayout(self)
-        form.addRow("Printer:", self.printer)
+        form.addRow("Printer:", printer_row)
         form.addRow("Copies:", self.copies)
+        form.addRow("", self.direct)
+        form.addRow("Darkness:", self.density)
+        form.addRow("Quality:", self.quality)
+        form.addRow("Move right:", self.right)
+        form.addRow("Move down:", self.down)
+        form.addRow("", self.test)
         form.addRow("Paper:", self.info)
         form.addRow(buttons)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setAutoDefault(False)
+        self.ok.setDefault(True)  # only works once the button is in the window
         self.setMinimumWidth(420)
-        self.printer.currentTextChanged.connect(self._show_paper)
+        self.printer.currentTextChanged.connect(self._printer_chosen)
+        self.direct.toggled.connect(self._show_paper)
+        self.right.valueChanged.connect(self._show_paper)
+        self.down.valueChanged.connect(self._show_paper)
+        self._printer_chosen()
+        self.copies.setFocus()
+        self.copies.selectAll()
+
+    def _search_network(self):
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            names = QPrinterInfo.availablePrinterNames()
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.printer.addItems([name for name in names if self.printer.findText(name) < 0])
+        return names
+
+    def _shift_spin(self, side):
+        spin = QDoubleSpinBox(minimum=-10, maximum=10, singleStep=0.5, decimals=1)
+        spin.setSuffix(" mm")
+        spin.setValue(float(self.settings.value(f"{self.size_key}/{side}", 0)))
+        return spin
+
+    def shift(self):
+        return self.right.value(), self.down.value()
+
+    def _printer_chosen(self):
+        text = printing.description(self.printer.currentText())
+        plain = dymo450.is_plain_queue(text)
+        possible = dymo450.can_drive(text)
+        with QSignalBlocker(self.direct):
+            self.direct.setEnabled(possible and not plain)
+            # A queue without a driver can only print directly.
+            self.direct.setChecked(plain or (
+                possible and self.settings.value("dymo450/direct", False, type=bool)))
         self._show_paper()
 
     def _show_paper(self):
+        direct = self.direct.isChecked()
+        for widget in (self.density, self.quality, self.right, self.down, self.test):
+            widget.setEnabled(direct)
         name = self.printer.currentText()
+        self.ok.setEnabled(bool(name))
         if not name:
-            self.info.setText("No printers found.")
+            self.info.setText("No printers are set up.")
             return
-        if name not in self.media:
-            self.media[name] = printing.media_for(name, self.code, self.view.width_mm,
-                                                  self.view.height_mm)
-        media = self.media[name]
+        size = (self.code, self.view.width_mm, self.view.height_mm)
+        if direct:
+            media, clipped_with = dymo450.media(*size), self.shift()
+            unknown = "The blank edges of this label are not known. Try one and adjust the position."
+        else:
+            if name not in self.media:
+                self.media[name] = printing.media_for(name, *size)
+            media, clipped_with = self.media[name], (0.0, 0.0)
+            unknown = "This printer's driver does not list this label size."
+        self.current = media
         text = media.name
         if not media.exact:
-            text += "\n⚠ This printer's driver does not list this label size."
-        if printing.is_clipped(self.view, media):
+            text += f"\n⚠ {unknown}"
+        if printing.is_clipped(self.view, media, clipped_with):
             text += "\n⚠ Some text is on the edge this printer cannot print. Increase the margin."
         self.info.setText(text)
+
+    def print(self) -> str:
+        """Print with the chosen settings; returns a message for the user."""
+        name, copies = self.printer.currentText(), self.copies.value()
+        self.settings.setValue("printer", name)
+        if self.direct.isEnabled():
+            self.settings.setValue("dymo450/direct", self.direct.isChecked())
+        if not self.direct.isChecked():
+            return printing.print_label(self.view, name, self.current, copies)
+        self._send_direct(self.view, copies)
+        return "1 label" if copies == 1 else f"{copies} labels"
+
+    def _send_direct(self, content, copies):
+        density, quality = self.density.currentText(), self.quality.currentText()
+        self.settings.setValue("dymo450/density", density)
+        self.settings.setValue("dymo450/quality", quality)
+        self.settings.setValue(f"{self.size_key}/right", self.right.value())
+        self.settings.setValue(f"{self.size_key}/down", self.down.value())
+        dymo450.send(self.printer.currentText(), dymo450.encode(
+            content, self.current, copies, density, quality, self.shift()))
+
+    def _print_test(self):
+        """Print the pattern with the current settings; the window stays open."""
+        width, height = self.view.width_mm, self.view.height_mm
+        lines = [f"{self.code or 'Custom'} · {width:g} × {height:g} mm",
+                 f"{self.density.currentText()} · {self.quality.currentText()}",
+                 "Right {:+.1f} · Down {:+.1f} mm".format(*self.shift())]
+        try:
+            self._send_direct(TestPattern(width, height, lines), 1)
+        except OSError as error:
+            QMessageBox.critical(self, "Cannot print", str(error))
+            return
+        self.info.setText(f"Test pattern sent. The frame should be {FRAME_MM} mm from every edge. "
+                          "Ruler marks are 1 mm apart; marks that are missing cannot be printed.")
 
 
 class MainWindow(QMainWindow):
@@ -421,8 +543,7 @@ class MainWindow(QMainWindow):
             return
         name = dialog.printer.currentText()
         try:
-            message = printing.print_label(self.view, name, dialog.media[name],
-                                           dialog.copies.value())
+            message = dialog.print()
         except OSError as error:
             self._error("Cannot print", error)
         else:

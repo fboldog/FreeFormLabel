@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from typing import NamedTuple
 
@@ -33,12 +34,87 @@ def available() -> bool:
     return os.name == "nt" or shutil.which("lp") is not None
 
 
-def default_printer() -> str:
+def description(printer: str) -> str:
+    """Queue name and driver name, to recognise the printer by."""
+    return f"{printer} {QPrinterInfo.printerInfo(printer).makeAndModel()}"
+
+
+def installed_printers() -> list[str]:
+    """Printers set up on this computer, without searching the network.
+
+    Qt's own list and lpstat make CUPS search for a full second every time.
+    """
+    if os.name == "nt":
+        return QPrinterInfo.availablePrinterNames()
+    try:
+        return _ask_cups()
+    except (OSError, HTTPException, ValueError, IndexError):  # not at its usual address
+        return _ask_lpstat()
+
+
+def _ask_cups() -> list[str]:
+    """Send CUPS-Get-Printers, a small binary IPP message, to the local server."""
+    if os.environ.get("CUPS_SERVER"):
+        raise OSError("another server is in use")
+
+    def attribute(tag, name, value):
+        return (bytes([tag]) + len(name).to_bytes(2, "big") + name
+                + len(value).to_bytes(2, "big") + value)
+
+    request = (b"\x01\x01\x40\x02\0\0\0\x01\x01"  # IPP 1.1, operation 0x4002, request 1
+               + attribute(0x47, b"attributes-charset", b"utf-8")
+               + attribute(0x48, b"attributes-natural-language", b"en")
+               + attribute(0x44, b"requested-attributes", b"printer-name") + b"\x03")
+    connection = HTTPConnection("localhost", 631, timeout=2)
+    try:
+        connection.request("POST", "/", request, {"Content-Type": "application/ipp"})
+        response = connection.getresponse()
+        data = response.read()
+    finally:
+        connection.close()
+    status = int.from_bytes(data[2:4], "big")
+    if status == 0x0406:  # not found: no printers at all
+        return []
+    if response.status != 200 or len(data) < 9 or status >= 0x0100:
+        raise ValueError("unexpected answer from CUPS")
+
+    names, at = [], 8
+    while data[at] != 0x03:  # end of attributes
+        if data[at] < 0x10:  # start of the next printer
+            at += 1
+            continue
+        fields = []
+        at += 1
+        for _ in range(2):  # attribute name, then its value
+            length = int.from_bytes(data[at:at + 2], "big")
+            fields.append(data[at + 2:at + 2 + length])
+            at += 2 + length
+        if fields[0] == b"printer-name":
+            names.append(fields[1].decode())
+    return names
+
+
+def _ask_lpstat() -> list[str]:
+    try:
+        result = subprocess.run(["lpstat", "-a"], capture_output=True, text=True, timeout=5,
+                                env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    # "NAME accepting requests since …"; indented lines give a reason
+    return [line.split()[0] for line in result.stdout.splitlines()
+            if line.strip() and not line[0].isspace()]
+
+
+def default_printer(names: list[str]) -> str:
     """The first printer that looks like a label printer, else the system default."""
-    for info in QPrinterInfo.availablePrinters():
-        text = f"{info.printerName()} {info.makeAndModel()}".lower()
-        if any(word in text for word in ("label", "dymo", "brother ql")):
-            return info.printerName()
+    def is_label_printer(text):
+        return any(word in text.lower() for word in ("label", "dymo", "brother ql"))
+
+    # Names first: asking a network printer for its model can take seconds.
+    for text_of in (str, description):
+        for name in names:
+            if is_label_printer(text_of(name)):
+                return name
     return QPrinterInfo.defaultPrinterName()
 
 
@@ -73,16 +149,24 @@ def media_for(printer: str, code: str | None, width_mm: float, height_mm: float)
     return media
 
 
-def _paint(painter: QPainter, view, media: Media, dpi: float) -> None:
+def paint_label(painter: QPainter, view, media: Media, shift_mm=(0.0, 0.0)) -> None:
+    """Paint the label onto the paper as fed; painter units are points.
+
+    shift_mm moves the text right and down, as seen when reading the label.
+    """
     from .editor import DPI, MM
     width, height = view.width_mm * MM, view.height_mm * MM
-    painter.scale(dpi / 72, dpi / 72)
     painter.translate(media.width / 2, media.height / 2)
     if (width > height) != (media.width > media.height):
         painter.rotate(-90)  # drivers' widest blank edge ends up on the right
     painter.scale(72 / DPI, 72 / DPI)
-    painter.translate(-width / 2, -height / 2)
+    painter.translate(-width / 2 + shift_mm[0] * MM, -height / 2 + shift_mm[1] * MM)
     view.paint_text(painter)
+
+
+def _paint(painter: QPainter, view, media: Media, dpi: float, shift_mm=(0.0, 0.0)) -> None:
+    painter.scale(dpi / 72, dpi / 72)
+    paint_label(painter, view, media, shift_mm)
 
 
 def write_pages(view, media: Media, path: str, copies: int = 1) -> None:
@@ -106,14 +190,14 @@ def write_pages(view, media: Media, path: str, copies: int = 1) -> None:
         raise OSError(f"Cannot write to {path}")
 
 
-def is_clipped(view, media: Media) -> bool:
+def is_clipped(view, media: Media, shift_mm=(0.0, 0.0)) -> bool:
     """True if any text falls on the edge the printer cannot reach."""
     scale = 200 / 72
     image = QImage(round(media.width * scale), round(media.height * scale),
                    QImage.Format.Format_Grayscale8)
     image.fill(255)
     painter = QPainter(image)
-    _paint(painter, view, media, 200)
+    _paint(painter, view, media, 200, shift_mm)
     painter.end()
     left, right = int(media.margins.left() * scale), int(media.margins.right() * scale)
     top, bottom = int(media.margins.top() * scale), int(media.margins.bottom() * scale)

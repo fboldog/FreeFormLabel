@@ -1,0 +1,220 @@
+import os
+import re
+import subprocess
+import threading
+import time
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtPrintSupport import QPrinterInfo
+from PySide6.QtTest import QTest
+
+from freeformlabel import dymo450, printing
+from freeformlabel.app import PrintDialog
+from freeformlabel.testpattern import TestPattern
+from test_app import app, pick, type_text, window  # noqa: F401  (fixtures)
+
+PARAMETERS = {"D": 1, "B": 1, "L": 2, "Q": 2}
+
+
+def decode(data):
+    """A small stand-in for the printer: returns (commands, pages of dot rows)."""
+    at, width, commands, pages, rows = 0, 84, [], [], []
+    while at < len(data):
+        if data[at] == 0x16:
+            rows.append("".join(f"{byte:08b}" for byte in data[at + 1:at + 1 + width]))
+            at += 1 + width
+        elif data[at] == 0x17:
+            row, at = "", at + 1
+            while len(row) < width * 8:
+                row += str(data[at] >> 7) * ((data[at] & 127) + 1)
+                at += 1
+            assert len(row) == width * 8
+            rows.append(row)
+        else:
+            assert data[at] == 0x1B
+            while data[at + 1] == 0x1B:
+                at += 1
+            name = chr(data[at + 1])
+            values = data[at + 2:at + 2 + PARAMETERS.get(name, 0)]
+            at += 2 + len(values)
+            commands.append((name, *values))
+            if name == "D":
+                width = values[0]
+            if name == "G":
+                pages.append(rows)
+                rows = []
+    return commands, pages
+
+
+def ink(rows):
+    ys = [y for y, row in enumerate(rows) if "1" in row]
+    return (min(row.index("1") for row in rows if "1" in row),
+            max(row.rfind("1") for row in rows), ys[0], ys[-1])
+
+
+def test_job(window):  # noqa: F811
+    type_text(window, "Plum jam")
+    window.view.fit_text()
+    stock = dymo450.media("11354", 57, 32)
+    commands, pages = decode(dymo450.encode(window.view, stock, 3, "Dark"))
+    assert commands == [("Q", 0, 0), ("B", 0), ("h",), ("g",), ("D", 84),
+                        *[("L", 1, 119), ("G",)] * 3, ("E",)]
+    assert len(pages) == 3 and pages[0] == pages[1] == pages[2]
+    left, right, top, bottom = ink(pages[0])
+    # 2 mm margin = 24 dots, less the 12 dots the head cannot reach, plus the space beside "P".
+    assert 12 <= left <= 30 and right < 672 and bottom < 375 - 18
+
+
+def test_fine_quality_doubles_the_rows(window):  # noqa: F811
+    type_text(window, "Plum jam")
+    stock = dymo450.media("11354", 57, 32)
+    coarse = ink(decode(dymo450.encode(window.view, stock))[1][0])
+    commands, pages = decode(dymo450.encode(window.view, stock, quality="Graphics (fine)"))
+    assert ("i",) in commands and ("L", 2, 238) in commands
+    fine = ink(pages[0])
+    assert fine[:2] == pytest.approx(coarse[:2], abs=1)
+    assert fine[2:] == pytest.approx([2 * y for y in coarse[2:]], abs=2)
+
+
+@pytest.mark.parametrize("code, right_is", [("11354", "right"), ("99010", "up the feed")])
+def test_shift_follows_the_reading_direction(window, code, right_is):  # noqa: F811
+    window.auto_fit.setChecked(False)
+    pick(window, code)
+    type_text(window, "Hi")
+    stock = dymo450.media(code, window.view.width_mm, window.view.height_mm)
+    assert stock.exact
+    before = ink(decode(dymo450.encode(window.view, stock))[1][0])
+    after = ink(decode(dymo450.encode(window.view, stock, shift_mm=(2.54, 0)))[1][0])
+    moved = [b - a for a, b in zip(before, after)]
+    expected = [30, 30, 0, 0] if right_is == "right" else [0, 0, -30, -30]
+    assert moved == pytest.approx(expected, abs=1)
+
+
+def test_which_printers_can_be_driven():
+    for text in ("LabelWriter_450 DYMO LabelWriter 450", "Kitchen Generic / Text Only"):
+        assert dymo450.can_drive(text)
+    for text in ("DYMO LabelWriter 550", "DYMO LabelWriter 4XL", "HP LaserJet",
+                 "DYMO LabelMANAGER PnP"):
+        assert not dymo450.can_drive(text)
+    assert not dymo450.media("11353", 25, 13).exact
+    assert not dymo450.media("11354", 40, 30).exact
+
+
+def test_dialog(window, tmp_path, monkeypatch):  # noqa: F811
+    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
+    ini = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "FreeformLabel",
+                    "FreeformLabel")
+    monkeypatch.setattr("freeformlabel.app.QSettings", lambda *args: ini)
+    monkeypatch.setattr("freeformlabel.printing.installed_printers",
+                        lambda: ["Laser", "DYMO direct"])
+    monkeypatch.setattr(QPrinterInfo, "availablePrinterNames", lambda: ["Laser", "Far away"])
+    monkeypatch.setattr("freeformlabel.printing.description",
+                        lambda name: name + (" Generic / Text Only" if "DYMO" in name else " HP"))
+    sent = []
+    monkeypatch.setattr(dymo450, "send", lambda *args: sent.append(args))
+    type_text(window, "Hi")
+    dialog = PrintDialog(window, window.view, "11354")
+    assert dialog.printer.currentText() == "DYMO direct"
+    assert dialog.direct.isChecked() and not dialog.direct.isEnabled()
+    dialog.show()
+    QTest.keyClick(dialog.copies, Qt.Key.Key_Return)
+    assert dialog.result() == PrintDialog.DialogCode.Accepted  # Enter prints
+    dialog.right.setValue(1.5)
+    dialog.density.setCurrentText("Dark")
+    dialog.copies.setValue(2)
+    assert dialog.print() == "2 labels"
+    assert sent[0][0] == "DYMO direct" and len(decode(sent[0][1])[1]) == 2
+    dialog.down.setValue(-0.5)
+    dialog.test.click()
+    assert len(decode(sent[1][1])[1]) == 1 and "3 mm" in dialog.info.text()
+    dialog.printer.setCurrentText("Laser")
+    assert not dialog.test.isEnabled()
+    assert not dialog.direct.isChecked() and not dialog.density.isEnabled()
+
+    dialog._search_network()
+    listed = [dialog.printer.itemText(i) for i in range(dialog.printer.count())]
+    assert listed == ["Laser", "DYMO direct", "Far away"]
+    assert dialog.printer.currentText() == "Laser"
+
+    again = PrintDialog(window, window.view, "11354")
+    assert again.shift() == (1.5, -0.5) and again.density.currentText() == "Dark"
+    pick(window, "99010")
+    assert PrintDialog(window, window.view, "99010").shift() == (0, 0)
+
+
+def test_pattern_frame_is_where_it_should_be(app):  # noqa: F811
+    stock = dymo450.media("11354", 57, 32)
+    rows = decode(dymo450.encode(TestPattern(57, 32, ["a", "b"]), stock))[1][0]
+    dot = 25.4 / 300
+    edge_x = (stock.width / 72 * 25.4 - 57) / 2 - stock.margins.left() / 72 * 25.4
+    edge_y = (stock.height / 72 * 25.4 - 32) / 2 - stock.margins.top() / 72 * 25.4
+    row = rows[round((edge_y + 5) / dot)]  # crosses only the frame's sides and one ruler
+    assert row.index("1") * dot - edge_x == pytest.approx(3, abs=0.2)
+    assert row.rindex("1") * dot - edge_x == pytest.approx(54, abs=0.2)
+    lines = [y for y, row in enumerate(rows) if row.count("1") > 500]
+    assert lines[0] * dot - edge_y == pytest.approx(3, abs=0.2)
+    assert lines[-1] * dot - edge_y == pytest.approx(29, abs=0.2)
+
+
+@pytest.mark.skipif(os.name != "nt" or not os.environ.get("CI"),
+                    reason="installs a printer, so only on the Windows build server")
+def test_windows_generic_queue_passes_data_unchanged(tmp_path):
+    path, name = tmp_path / "out.prn", "FreeformLabel test"
+    subprocess.run(["powershell", "-NoProfile", "-Command", f"""
+        $ErrorActionPreference = 'Stop'
+        Add-PrinterDriver -Name 'Generic / Text Only'
+        Add-PrinterPort -Name '{path}'
+        Add-Printer -Name '{name}' -DriverName 'Generic / Text Only' -PortName '{path}'"""],
+        check=True, timeout=90)
+    data = bytes(range(256)) * 50
+    dymo450.send(name, data)
+    for _ in range(60):
+        if path.exists() and path.stat().st_size >= len(data):
+            break
+        time.sleep(0.5)
+    assert re.fullmatch(re.escape(data), path.read_bytes(), re.DOTALL)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="CUPS only")
+def test_installed_printers(tmp_path, monkeypatch):
+    asked = []
+
+    class Cups(BaseHTTPRequestHandler):
+        answer = (b"\x01\x01\0\0\0\0\0\x01\x01\x47\0\x12attributes-charset\0\x05utf-8"
+                  b"\x04\x42\0\x0cprinter-name\0\x02HP\x04\x42\0\x0cprinter-name\0\x04DYMO\x03")
+
+        def do_POST(self):
+            asked.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(self.answer)))
+            self.end_headers()
+            self.wfile.write(self.answer)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("localhost", 0), Cups)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.delenv("CUPS_SERVER", raising=False)
+    monkeypatch.setattr(printing, "HTTPConnection",
+                        lambda host, port, timeout: HTTPConnection(host, server.server_port,
+                                                                   timeout=timeout))
+    assert printing.installed_printers() == ["HP", "DYMO"]
+    assert asked[0][2:4] == b"\x40\x02"
+
+    # Any other answer, or none: fall back to lpstat.
+    lpstat = tmp_path / "lpstat"
+    lpstat.write_text("#!/bin/sh\nprintf 'HP accepting requests since x\\n"
+                      "Old not accepting requests since x -\\n\\tRejecting Jobs\\n'\n")
+    lpstat.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    for answer in (b"", b"<html>", Cups.answer[:-20]):
+        Cups.answer = answer
+        assert printing.installed_printers() == ["HP", "Old"]
+    server.shutdown()
+    server.server_close()
+    assert printing.installed_printers() == ["HP", "Old"]
