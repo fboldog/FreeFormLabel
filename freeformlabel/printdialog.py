@@ -17,6 +17,10 @@ from .settings import save_margins, settings
 from .testpattern import FRAME_MM, TestPattern
 
 
+# Breeze keeps fields narrow, but Qt works out the height of wrapped texts for the full width.
+FIELDS_GROW = QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+
+
 class FittingDialog(QDialog):
     """Keeps its height right for its texts; Qt does not do that for wrapped labels."""
 
@@ -107,6 +111,7 @@ class PrintDialog(FittingDialog):
         buttons.rejected.connect(self.reject)
 
         form = QFormLayout(self)
+        form.setFieldGrowthPolicy(FIELDS_GROW)
         form.addRow("Printer:", printer_row)
         form.addRow("Copies:", self.copies)
         form.addRow("", self.direct)
@@ -281,6 +286,7 @@ class CalibrateDialog(FittingDialog):
         test.clicked.connect(print_dialog.print_pattern)
 
         form = QFormLayout(self)
+        form.setFieldGrowthPolicy(FIELDS_GROW)
         form.addRow(intro)
         self.photo = QPushButton("Measure from a photo…")
         self.photo.setAutoDefault(False)

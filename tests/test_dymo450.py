@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from PySide6.QtCore import QRectF, Qt
+from PySide6.QtWidgets import QFormLayout, QProxyStyle, QStyle
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtTest import QTest
 
@@ -356,7 +357,25 @@ def test_position_survives_turning_the_label(window, direct, code):  # noqa: F81
     assert direct().shift() == (1.5, -0.7)
 
 
-def test_windows_grow_and_shrink_with_their_texts(window, direct, app):  # noqa: F811
+class NarrowFields(QProxyStyle):
+    """Lays out forms like KDE's Breeze style."""
+
+    def styleHint(self, hint, option=None, widget=None, data=None):
+        if hint == QStyle.StyleHint.SH_FormLayoutFieldGrowthPolicy:
+            return QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint.value
+        return super().styleHint(hint, option, widget, data)
+
+
+@pytest.fixture(params=["plain", "like Breeze"])
+def style(request, app):  # noqa: F811
+    before = app.style().objectName()
+    if request.param == "like Breeze":
+        app.setStyle(NarrowFields("Fusion"))
+    yield
+    app.setStyle(before)
+
+
+def test_windows_grow_and_shrink_with_their_texts(style, window, direct, app):  # noqa: F811
     def settle(dialog, label):
         for _ in range(5):
             app.processEvents()
