@@ -16,7 +16,8 @@ as a PDF. There are no templates and no databases.
 - **Known label sizes.** DYMO (11354, 99010, 99012 and more), Brother DK, or your
   own size.
 - **PDF export.** The page is the size of the label.
-- **Direct printing on Linux.** Tested with a DYMO LabelWriter 450.
+- **Direct printing** on Linux and Windows, made for label printers such as the DYMO
+  LabelWriter 450.
 - **Copy and paste.** Text from a browser or word processor keeps its style.
 - **Markdown.** Open and export `.md` files.
 
@@ -45,7 +46,7 @@ uv run freeformlabel
 1. Choose your label at the top left.
 2. Type your text. Select words to change their style.
 3. Click **Fit text** to make the text as large as possible.
-4. Click **Print** (Linux) or **Export PDF**.
+4. Click **Print** or **Export PDF**.
 
 Use **File → Save** to keep the label and edit it later.
 
@@ -55,7 +56,7 @@ Use **File → Save** to keep the label and edit it later.
 | Ctrl+T | Fit text |
 | Ctrl+Shift+V | Paste without style |
 | Ctrl+E | Export PDF |
-| Ctrl+P | Print (Linux) |
+| Ctrl+P | Print |
 
 ## Good to know
 

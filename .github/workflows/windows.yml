@@ -24,7 +24,7 @@ jobs:
 
       - name: Test
         shell: bash
-        run: uv run --locked --python 3.12 pytest -q | tee "$RUNNER_TEMP/test.log"
+        run: uv run --locked --python 3.12 pytest -q -rs | tee "$RUNNER_TEMP/test.log"
         env:
           QT_QPA_PLATFORM: offscreen
           # Without a screen, Qt does not look for the Windows fonts by itself.

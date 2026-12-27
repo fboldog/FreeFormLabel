@@ -30,14 +30,11 @@ class PrintDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Print label")
         names = QPrinterInfo.availablePrinterNames()
-        self.media = {name: printing.media_for(name, code, view.width_mm, view.height_mm)
-                      for name in names}
-        self.view = view
+        self.view, self.code = view, code
+        self.media = {}  # filled when a printer is chosen: asking offline ones is slow
         self.printer = QComboBox()
         self.printer.addItems(names)
-        # Prefer a printer whose driver knows this label.
-        known = [name for name in names if self.media[name].exact]
-        self.printer.setCurrentText(known[0] if known else QPrinterInfo.defaultPrinterName())
+        self.printer.setCurrentText(printing.default_printer())
         self.copies = QSpinBox(minimum=1, maximum=999)
         self.info = QLabel(wordWrap=True)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -57,10 +54,14 @@ class PrintDialog(QDialog):
         self._show_paper()
 
     def _show_paper(self):
-        media = self.media.get(self.printer.currentText())
-        if media is None:
+        name = self.printer.currentText()
+        if not name:
             self.info.setText("No printers found.")
             return
+        if name not in self.media:
+            self.media[name] = printing.media_for(name, self.code, self.view.width_mm,
+                                                  self.view.height_mm)
+        media = self.media[name]
         text = media.name
         if not media.exact:
             text += "\n⚠ This printer's driver does not list this label size."

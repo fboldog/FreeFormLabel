@@ -6,6 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtCore import QMarginsF, QMimeData, Qt
 from PySide6.QtGui import QColor, QPalette, QTextFormat
+from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -306,3 +307,41 @@ def test_print_command_and_errors(window, tmp_path, monkeypatch):
     lp.write_text("#!/bin/sh\necho 'no such printer' >&2\nexit 1\n")
     with pytest.raises(OSError, match="no such printer"):
         printing.print_label(window.view, "DYMO", media, 1)
+
+
+def test_native_printing(window, tmp_path):
+    """The Windows code path, drawn into a PDF instead of a printer."""
+    pick(window, "99010")
+    type_text(window, "Hi")
+    media = printing.choose_media(SIZES, None, 89, 28)
+    device = QPrinter(QPrinter.PrinterMode.HighResolution)
+    device.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    path = tmp_path / "x.pdf"
+    device.setOutputFileName(str(path))
+    printing.print_native(window.view, device, media, 3)
+    data = path.read_bytes()
+    assert re.search(rb"/Count 3\b", data)
+    box = re.search(rb"/MediaBox \[0 0 ([\d.]+) ([\d.]+)", data)
+    assert (float(box[1]), float(box[2])) == (79, 252)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_windows_driver(window, tmp_path):
+    name = "Microsoft Print to PDF"
+    info = QPrinterInfo.printerInfo(name)
+    if info.isNull():
+        pytest.skip(f"{name} is not installed")
+    window._set_size(210, 297)
+    type_text(window, "Hi")
+    media = printing.media_for(name, None, 210, 297)
+    assert media.exact
+    device = QPrinter(info, QPrinter.PrinterMode.HighResolution)
+    path = tmp_path / "x.pdf"
+    device.setOutputFileName(str(path))
+    device.setOutputFormat(QPrinter.OutputFormat.NativeFormat)  # ".pdf" switched it to Qt's writer
+    printing.print_native(window.view, device, media, 2)
+    for _ in range(60):  # the spooler writes the file in the background
+        if path.exists() and path.stat().st_size:
+            return
+        QTest.qWait(500)
+    pytest.fail("the Windows driver wrote no file")

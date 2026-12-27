@@ -1,11 +1,12 @@
-"""Print straight to a label printer through CUPS (Linux).
+"""Print straight to a label printer: CUPS on Linux, the printer driver on Windows.
 
 Label drivers feed most labels narrow side first and leave a fixed edge blank.
 A PDF of any other page size gets shrunk, shifted or put on the wrong paper. So
 the page is built exactly as the driver defines it, with the label turned to
-match, and CUPS is told not to scale it.
+match, and nothing scales it afterwards.
 """
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from PySide6.QtCore import QMarginsF, QSizeF
-from PySide6.QtGui import QImage, QPageSize, QPainter
+from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 
 TOLERANCE_PT = 4  # drivers round label sizes by up to about a millimetre
@@ -29,7 +30,16 @@ class Media(NamedTuple):
 
 
 def available() -> bool:
-    return shutil.which("lp") is not None
+    return os.name == "nt" or shutil.which("lp") is not None
+
+
+def default_printer() -> str:
+    """The first printer that looks like a label printer, else the system default."""
+    for info in QPrinterInfo.availablePrinters():
+        text = f"{info.printerName()} {info.makeAndModel()}".lower()
+        if any(word in text for word in ("label", "dymo", "brother ql")):
+            return info.printerName()
+    return QPrinterInfo.defaultPrinterName()
 
 
 def choose_media(sizes, code: str | None, width_mm: float, height_mm: float) -> Media:
@@ -123,7 +133,50 @@ def command(printer: str, media: Media, path: str) -> list[str]:
 
 
 def print_label(view, printer: str, media: Media, copies: int) -> str:
-    """Queue the label; returns lp's message with the job number."""
+    """Queue the label; returns a short message for the user."""
+    if os.name == "nt":
+        info = QPrinterInfo.printerInfo(printer)
+        if info.isNull():
+            raise OSError(f"Printer not found: {printer}")
+        device = QPrinter(info, QPrinter.PrinterMode.HighResolution)
+        print_native(view, device, media, copies)
+        return "1 label" if copies == 1 else f"{copies} labels"
+    return _print_cups(view, printer, media, copies)
+
+
+def _driver_page(printer: str, media: Media) -> QPageSize:
+    if media.exact:
+        for page in QPrinterInfo.printerInfo(printer).supportedPageSizes():
+            if page.key() == media.key:
+                return page
+    return QPageSize(QSizeF(media.width, media.height), QPageSize.Unit.Point, media.name,
+                     QPageSize.SizeMatchPolicy.ExactMatch)
+
+
+def print_native(view, device: QPrinter, media: Media, copies: int) -> None:
+    """Draw through the system's printer driver, one page per copy."""
+    device.setDocName("FreeformLabel")
+    device.setFullPage(True)  # measure from the paper's corner, not the printable area
+    device.setPageSize(_driver_page(device.printerName(), media))
+    device.setPageOrientation(QPageLayout.Orientation.Portrait)  # _paint turns the text itself
+    page = device.pageLayout().fullRect(QPageLayout.Unit.Point)
+    if max(abs(page.width() - media.width), abs(page.height() - media.height)) > TOLERANCE_PT:
+        raise OSError(f"The printer did not accept the paper “{media.name}”.")
+    painter = QPainter()
+    if not painter.begin(device):
+        raise OSError("The printer did not start the job. Is it connected and turned on?")
+    done = True
+    for copy in range(copies):
+        if copy:
+            done = done and device.newPage()
+        painter.save()
+        _paint(painter, view, media, device.resolution())
+        painter.restore()
+    if not (painter.end() and done) or device.printerState() == QPrinter.PrinterState.Error:
+        raise OSError("The printer reported an error.")
+
+
+def _print_cups(view, printer: str, media: Media, copies: int) -> str:
     with tempfile.TemporaryDirectory() as folder:
         path = str(Path(folder) / "label.pdf")
         write_pages(view, media, path, copies)
