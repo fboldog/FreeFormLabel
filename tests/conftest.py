@@ -10,3 +10,4 @@ def own_settings(tmp_path, monkeypatch):
 
     monkeypatch.setattr("freeformlabel.settings.settings", settings)
     monkeypatch.setattr("freeformlabel.printdialog.settings", settings)
+    monkeypatch.setattr("freeformlabel.update.settings", settings)

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QMessageBox, QToolBar,
 )
 
-from . import printing
+from . import printing, update
 from .editor import BOTTOM, DEFAULT_MARGINS, MAX_PT, MIDDLE, MIN_PT, TOP, LabelView, Margins
 from .labels import DEFAULT_CODE, LABELS
 from .markdown import to_html, to_markdown
@@ -92,6 +92,15 @@ class MainWindow(QMainWindow):
         edit.addAction(self._action("Paste &without formatting",
                                     lambda: self.view.text.paste(formatted=False),
                                     "Ctrl+Shift+V"))
+        self.updater = None
+        if update.supported():
+            self.updater = update.Updater(self)
+            helping = self.menuBar().addMenu("&Help")
+            helping.addAction(self._action("&Check for updates…", lambda: self.updater.check()))
+            daily = self._action("Check &automatically", self.updater.set_automatic,
+                                 checkable=True)
+            daily.setChecked(self.updater.automatic())
+            helping.addAction(daily)
 
     def _mm_spin(self, low, high, step):
         spin = QDoubleSpinBox(minimum=low, maximum=high, singleStep=step, decimals=1)
@@ -330,7 +339,7 @@ class MainWindow(QMainWindow):
     def _error(self, title, error):
         QMessageBox.critical(self, title, str(error))
 
-    def _may_discard(self) -> bool:
+    def may_close(self) -> bool:
         if not self.doc.isModified() or self.doc.isEmpty():
             return True
         buttons = QMessageBox.StandardButton
@@ -341,14 +350,14 @@ class MainWindow(QMainWindow):
         return answer == buttons.Discard
 
     def new(self):
-        if self._may_discard():
+        if self.may_close():
             self.doc.clear()
             self.path = self.imported = None
             self.doc.setModified(False)
             self._update_title()
 
     def open(self):
-        if not self._may_discard():
+        if not self.may_close():
             return
         name, _ = QFileDialog.getOpenFileName(self, "Open label", self._folder(), OPEN_FILTER)
         if name:
@@ -472,7 +481,7 @@ class MainWindow(QMainWindow):
             self.resize(max(self.width(), min(needed + 10, screen)), self.height())
 
     def closeEvent(self, event):
-        event.setAccepted(self._may_discard())
+        event.setAccepted(self.may_close())
 
 
 def main():
@@ -480,8 +489,17 @@ def main():
     app.setApplicationName("FreeformLabel")
     app.setDesktopFileName("freeformlabel")  # Linux desktops find the icon through this
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
+    arguments = sys.argv[1:]
+    if arguments[:1] == [update.FINISH] and getattr(sys, "frozen", False):
+        update.finish(arguments[1:])
+        return
     window = MainWindow()
-    if len(sys.argv) > 1:
-        window.load(Path(sys.argv[1]))
+    if arguments[:1] == [update.UPDATED] and getattr(sys, "frozen", False):
+        arguments = arguments[1:]
+        update.clean_up_soon(window)
+    if arguments:
+        window.load(Path(arguments[0]))
     window.show()
+    if window.updater:
+        window.updater.check_daily()
     sys.exit(app.exec())

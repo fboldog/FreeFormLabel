@@ -38,6 +38,14 @@ as a PDF. There are no templates and no databases.
 Windows may show a warning because the program is not signed. Choose
 **More info**, then **Run anyway**.
 
+The Windows program can update itself. When a new version is out, a button appears at the
+bottom right. Click it to download the update, install it and restart. The app first makes
+sure that the download is not damaged, and asks before it closes an unsaved label.
+
+It asks GitHub for the newest version when it starts, about once a day, and sends nothing
+about you or your labels. To stop this, turn off **Help → Check automatically**. You can
+still use **Help → Check for updates**.
+
 ### Arch Linux
 
 This builds and installs a package from the newest version on GitHub:
@@ -187,7 +195,7 @@ uv run pytest
 Build the Windows program on Windows. The result is in `dist\FreeformLabel`:
 
 ```
-uv run --group build pyinstaller --windowed --name FreeformLabel --icon packaging/freeformlabel.ico --add-data freeformlabel/icon.png:freeformlabel freeformlabel/__main__.py
+uv run --group build pyinstaller --windowed --name FreeformLabel --icon packaging/freeformlabel.ico --add-data freeformlabel/icon.png:freeformlabel --copy-metadata freeformlabel freeformlabel/__main__.py
 ```
 
 GitHub builds it on every push to `main`. To publish a release, change the version

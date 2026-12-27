@@ -40,6 +40,7 @@ jobs:
           uv run --locked --python 3.12 --group build
           pyinstaller --noconfirm --windowed --name FreeformLabel
           --icon packaging/freeformlabel.ico --add-data freeformlabel/icon.png:freeformlabel
+          --copy-metadata freeformlabel
           freeformlabel/__main__.py
 
       - name: Check that the program starts
@@ -56,6 +57,12 @@ jobs:
           Stop-Process -Id $app.Id
           # A startup crash shows an error window with a different title.
           if ($title -notlike "*FreeformLabel*") { throw "Unexpected window: '$title'" }
+
+      - name: Check that the program can update itself
+        run: uv run --locked --python 3.12 pytest -q -rs tests/test_update.py -k real_program
+        env:
+          FREEFORMLABEL_PROGRAM: dist/FreeformLabel
+          QT_QPA_PLATFORM: offscreen
 
       - uses: actions/upload-artifact@v7
         with:
