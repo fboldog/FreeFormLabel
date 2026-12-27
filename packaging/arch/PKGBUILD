@@ -1,0 +1,42 @@
+# Builds the newest version from GitHub: run "makepkg -si" in this folder.
+pkgname=freeformlabel-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Simple label maker with direct DYMO LabelWriter 450 printing'
+arch=('any')
+url='https://github.com/fboldog/FreeFormLabel'
+license=('GPL-3.0-only')
+depends=('hicolor-icon-theme' 'pyside6' 'python' 'python-markdown-it-py')
+makedepends=('git' 'python-build' 'python-hatchling' 'python-installer')
+checkdepends=('python-pytest' 'ttf-liberation')
+optdepends=('cups: printing')
+provides=('freeformlabel')
+conflicts=('freeformlabel')
+source=("freeformlabel::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd freeformlabel
+  # v0.1.0-2-gabc1234 -> 0.1.0.r2.gabc1234
+  git describe --long --tags --match 'v*' | sed 's/^v//;s/-\([0-9]*\)-g/.r\1.g/'
+}
+
+build() {
+  cd freeformlabel
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd freeformlabel
+  QT_QPA_PLATFORM=offscreen python -m pytest -q
+}
+
+package() {
+  cd freeformlabel
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 packaging/freeformlabel.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 packaging/freeformlabel.xml -t "$pkgdir/usr/share/mime/packages"
+  install -Dm644 packaging/freeformlabel.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+  install -Dm644 freeformlabel/icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/freeformlabel.png"
+  install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname"
+}

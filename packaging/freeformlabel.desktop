@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FreeformLabel
+GenericName=Label Maker
+Comment=Write, style and print labels
+Exec=freeformlabel %f
+Icon=freeformlabel
+Terminal=false
+Categories=Office;Qt;
+Keywords=label;sticker;print;dymo;brother;
+MimeType=application/x-freeformlabel;
+StartupWMClass=freeformlabel

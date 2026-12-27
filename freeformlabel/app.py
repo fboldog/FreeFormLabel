@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSignalBlocker, Qt
-from PySide6.QtGui import QAction, QActionGroup, QFont, QKeySequence, QTextCharFormat
+from PySide6.QtGui import QAction, QActionGroup, QFont, QIcon, QKeySequence, QTextCharFormat
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
@@ -581,6 +581,8 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("FreeformLabel")
+    app.setDesktopFileName("freeformlabel")  # Linux desktops find the icon through this
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
     window = MainWindow()
     if len(sys.argv) > 1:
         window.load(Path(sys.argv[1]))

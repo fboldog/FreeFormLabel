@@ -33,6 +33,18 @@ as a PDF. There are no templates and no databases.
 Windows may show a warning because the program is not signed. Choose
 **More info**, then **Run anyway**.
 
+### Arch Linux
+
+This builds and installs a package from the newest version on GitHub:
+
+```
+cd packaging/arch
+makepkg -si
+```
+
+FreeformLabel is then in your start menu, uses your desktop's theme and opens
+`.label` files. To remove it, run `sudo pacman -R freeformlabel-git`.
+
 ### Linux or Windows, from the source
 
 Install [uv](https://docs.astral.sh/uv/), then run this in the project folder:
@@ -41,7 +53,7 @@ Install [uv](https://docs.astral.sh/uv/), then run this in the project folder:
 uv run freeformlabel
 ```
 
-### Linux, with your desktop theme
+### Linux, from the source with your desktop theme
 
 Started with `uv`, the app has a neutral look, because it brings its own copy of Qt.
 To use your desktop's theme, install PySide6 and markdown-it-py from your
@@ -136,7 +148,7 @@ uv run pytest
 Build the Windows program on Windows. The result is in `dist\FreeformLabel`:
 
 ```
-uv run --group build pyinstaller --windowed --name FreeformLabel freeformlabel/__main__.py
+uv run --group build pyinstaller --windowed --name FreeformLabel --icon packaging/freeformlabel.ico --add-data freeformlabel/icon.png:freeformlabel freeformlabel/__main__.py
 ```
 
 GitHub builds it on every push to `main`. To publish a release, push a version tag
