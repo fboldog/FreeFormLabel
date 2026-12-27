@@ -11,6 +11,7 @@ as a PDF. There are no templates and no databases.
 
 - **What you see is what you get.** You type directly on the label.
 - **Mixed styles.** Each word can have its own font, size, bold, italic or underline.
+- **Text alignment.** Left, center, right or justified, for each paragraph.
 - **Same text, different labels.** Choose another label size and the text is
   resized to fit.
 - **Known label sizes.** DYMO (11354, 99010, 99012 and more), Brother DK, or your
@@ -85,6 +86,7 @@ Use **File → Save** to keep the label and edit it later.
 | Keys | Action |
 |---|---|
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic, underline |
+| Ctrl+L, Ctrl+Shift+C, Ctrl+R, Ctrl+J | Align left, center, right, justify |
 | Ctrl+T | Fit text |
 | Ctrl+Shift+V | Paste without style |
 | Ctrl+E | Export PDF |

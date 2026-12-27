@@ -187,7 +187,8 @@ class MainWindow(QMainWindow):
         self.halign = self._choices(bar, self.view.set_alignment, (
             ("Left", flags.AlignLeft, "Ctrl+L"),
             ("Center", flags.AlignHCenter, "Ctrl+Shift+C"),
-            ("Right", flags.AlignRight, "Ctrl+R")))
+            ("Right", flags.AlignRight, "Ctrl+R"),
+            ("Justify", flags.AlignJustify, "Ctrl+J")))
         bar.addSeparator()
         self.valign = self._choices(bar, self._set_valign, (
             ("Top", TOP, None), ("Middle", MIDDLE, None), ("Bottom", BOTTOM, None)))
@@ -203,7 +204,8 @@ class MainWindow(QMainWindow):
         group, actions = QActionGroup(self), {}
         for text, value, shortcut in entries:
             action = self._action(text, lambda _=False, v=value: slot(v), shortcut,
-                                  f"Align {text.lower()}", True)
+                                  "Make lines equally wide" if text == "Justify"
+                                  else f"Align {text.lower()}", True)
             group.addAction(action)
             bar.addAction(action)
             actions[value] = action

@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QMarginsF, QMimeData, Qt
-from PySide6.QtGui import QColor, QPalette, QTextFormat
+from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QTextFormat
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -404,3 +404,44 @@ def test_margins_larger_than_the_label(window):
     window.margin_spins["left"].setValue(20)
     assert window.view.overflows()
     window.view.fit_text()
+
+
+def test_justified_text(window, tmp_path):
+    def right_ends():
+        """Where the ink of each line ends, in the text area (0 to 1)."""
+        area, layout = window.view.text_area(), window.doc.begin().layout()
+        image = QImage(round(window.view.width_mm * MM * 4), round(window.view.height_mm * MM * 4),
+                       QImage.Format.Format_Grayscale8)
+        image.fill(255)
+        painter = QPainter(image)
+        painter.scale(4, 4)
+        window.view.paint_text(painter)
+        painter.end()
+        top = window.view.text.y() + layout.position().y()
+        ends = []
+        for number in range(layout.lineCount()):
+            line = layout.lineAt(number)
+            rows = range(round((top + line.y()) * 4), round((top + line.y() + line.height()) * 4))
+            ink = max(x for y in rows for x in range(image.width())
+                      if image.pixelColor(x, y).value() < 128)
+            ends.append((ink / 4 - area.left()) / area.width())
+        return ends
+
+    window.auto_fit.setChecked(False)
+    window.doc.setPlainText("one two three four five six seven eight nine ten eleven twelve "
+                            "thirteen fourteen\u2028short line\u2028end")
+    ragged = right_ends()
+    assert len(ragged) >= 4 and min(ragged[:-3]) < 0.97
+    justify = window.halign[Qt.AlignmentFlag.AlignJustify]
+    justify.trigger()
+    ends = right_ends()
+    assert all(end == pytest.approx(1, abs=0.02) for end in ends[:-3])
+    assert ends[-3:] == pytest.approx(ragged[-3:], abs=0.02)  # these lines end early on purpose
+
+    window._show_format()
+    assert justify.isChecked()
+    window.view.fit_text()
+    data = window.view.to_dict()
+    window.halign[Qt.AlignmentFlag.AlignLeft].trigger()
+    window.view.load_dict(data)
+    assert window.doc.begin().blockFormat().alignment() & Qt.AlignmentFlag.AlignJustify
