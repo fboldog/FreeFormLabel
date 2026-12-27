@@ -41,6 +41,22 @@ Install [uv](https://docs.astral.sh/uv/), then run this in the project folder:
 uv run freeformlabel
 ```
 
+### Linux, with your desktop theme
+
+Started with `uv`, the app has a neutral look, because it brings its own copy of Qt.
+To use your desktop's theme, install PySide6 and markdown-it-py from your
+distribution. On Arch Linux:
+
+```
+sudo pacman -S pyside6 python-markdown-it-py
+```
+
+Then run this in the project folder:
+
+```
+/usr/bin/python3 -m freeformlabel
+```
+
 ## How to use
 
 1. Choose your label at the top left.
