@@ -354,3 +354,32 @@ def test_position_survives_turning_the_label(window, direct, code):  # noqa: F81
     direct().print_pattern()  # saving it again must not change it
     window._rotate()
     assert direct().shift() == (1.5, -0.7)
+
+
+def test_windows_grow_and_shrink_with_their_texts(window, direct, app):  # noqa: F811
+    def settle(dialog, label):
+        for _ in range(5):
+            app.processEvents()
+        assert label.height() >= label.heightForWidth(label.width())
+        assert dialog.rect().contains(label.geometry())
+        return dialog.height()
+
+    type_text(window, "Hi")
+    dialog = direct()
+    dialog.show()
+    short = settle(dialog, dialog.info)
+    dialog.right.setValue(-9)  # adds a warning
+    assert "⚠" in dialog.info.text()
+    assert settle(dialog, dialog.info) > short
+    dialog.resize(700, dialog.height())
+    settle(dialog, dialog.info)
+    dialog.resize(420, dialog.height())
+    dialog.right.setValue(0)
+    assert settle(dialog, dialog.info) == short
+
+    calibration = CalibrateDialog(dialog)
+    calibration.show()
+    short = settle(calibration, calibration.outcome)
+    calibration.gaps[0].setValue(9)
+    calibration.gaps[1].setValue(9)
+    assert settle(calibration, calibration.outcome) > short

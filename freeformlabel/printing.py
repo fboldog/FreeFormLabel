@@ -214,22 +214,24 @@ def smallest_margins(view, media: Media, shift_mm=(0.0, 0.0)):
 
 
 def is_clipped(view, media: Media, shift_mm=(0.0, 0.0)) -> bool:
-    """True if any text falls on the edge the printer cannot reach."""
-    scale = 200 / 72
-    image = QImage(round(media.width * scale), round(media.height * scale),
-                   QImage.Format.Format_Grayscale8)
+    """True if any text falls where the printer cannot reach, on the paper or beside it."""
+    scale, around = 200 / 72, 160  # pixels per point; pixels kept beside the paper (20 mm)
+    width, height = round(media.width * scale), round(media.height * scale)
+    image = QImage(width + 2 * around, height + 2 * around, QImage.Format.Format_Grayscale8)
     image.fill(255)
     painter = QPainter(image)
+    painter.translate(around, around)
     _paint(painter, view, media, 200, shift_mm)
     painter.end()
-    left, right = int(media.margins.left() * scale), int(media.margins.right() * scale)
-    top, bottom = int(media.margins.top() * scale), int(media.margins.bottom() * scale)
-    width, height = image.width(), image.height()
-    for y in range(height):
-        row = bytes(image.constScanLine(y))[:width]
-        if top <= y < height - bottom:
-            row = row[:left] + row[width - right:]
-        if row and min(row) < 128:
+    left = around + int(media.margins.left() * scale)
+    right = around + width - int(media.margins.right() * scale)
+    top = around + int(media.margins.top() * scale)
+    bottom = around + height - int(media.margins.bottom() * scale)
+    for y in range(image.height()):
+        row = bytes(image.constScanLine(y))[:image.width()]
+        if top <= y < bottom:
+            row = row[:left] + row[right:]
+        if min(row) < 128:
             return True
     return False
 

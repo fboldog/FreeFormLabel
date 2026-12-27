@@ -3,7 +3,7 @@
 import math
 import os
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt, Signal
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
@@ -17,7 +17,32 @@ from .settings import save_margins, settings
 from .testpattern import FRAME_MM, TestPattern
 
 
-class PrintDialog(QDialog):
+class FittingDialog(QDialog):
+    """Keeps its height right for its texts; Qt does not do that for wrapped labels."""
+
+    def _fit_height(self):
+        height = self.layout().totalHeightForWidth(self.width())
+        if height > 0 and height != self.height():
+            self.setMinimumHeight(height)
+            self.resize(self.width(), height)
+
+    def event(self, event):
+        result = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest and self.isVisible():  # a text changed
+            self._fit_height()
+        return result
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fit_height()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.isVisible() and event.size().width() != event.oldSize().width():
+            self._fit_height()
+
+
+class PrintDialog(FittingDialog):
     """Choose printer and copies; shows the paper that will be used.
 
     A LabelWriter 450 can also be driven directly, with settings of its own.
@@ -234,7 +259,7 @@ class PrintDialog(QDialog):
         self._show_paper()
 
 
-class CalibrateDialog(QDialog):
+class CalibrateDialog(FittingDialog):
     """Turns four gaps, measured on a printed test pattern, into position and margins."""
 
     SPARE_MM = 0.3  # labels never stop at exactly the same place
