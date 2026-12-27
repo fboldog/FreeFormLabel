@@ -98,13 +98,19 @@ You can then also set:
 - **Position**: move the text a little if it is not centred. This is remembered for
   each label size.
 
-**Print test pattern** prints one label that helps you set the position:
+**Calibrate…** centres the print and finds the best margins. Do it once for each label
+size:
 
-- The frame should be 3 mm from every edge of the label. If the left gap is 4 mm and
-  the right gap is 2 mm, set **Move right** to -1 mm.
-- Each ruler starts at the label edge, with a mark every 1 mm and a number at 5 mm.
-  Missing marks show how close to the edge the printer can print. The print
-  window shows the smallest margins, including your position settings.
+1. Print the test pattern from the calibration window.
+2. Lay the label flat and measure the four gaps between the frame and the edges of the
+   label with a ruler.
+3. Enter the gaps and click **Apply**.
+
+The app then sets the position and the margins, and uses them again the next time you
+choose this label size.
+
+On the test pattern, each ruler starts at the label edge, with a mark every 1 mm and a
+number at 5 mm. Missing marks show where the printer cannot print.
 
 This works for the LabelWriter 400 and 450, but not for the 4XL, 550 or 5XL.
 

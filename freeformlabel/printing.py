@@ -191,6 +191,12 @@ def write_pages(view, media: Media, path: str, copies: int = 1) -> None:
         raise OSError(f"Cannot write to {path}")
 
 
+def rotated_shift(shift_mm, clockwise: bool):
+    """The same movement of the paper, as (right, down) seen after turning the label."""
+    right, down = shift_mm
+    return (-down, right) if clockwise else (down, -right)
+
+
 def smallest_margins(view, media: Media, shift_mm=(0.0, 0.0)):
     """The smallest margins (mm, as the label is read) that keep all text printable."""
     from .editor import Margins

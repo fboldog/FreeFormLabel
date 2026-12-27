@@ -3,10 +3,11 @@
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFont, QPainter, QPen
 
-from .editor import MM
+from .editor import MM, Margins
 
-FRAME_MM = 3  # distance of the frame from every label edge
+FRAME_MM = 3  # usual distance of the frame from the label edge
 RULER_MM = 7
+TARGET_MM = 2.4  # from the frame to the middle of each target
 
 
 class TestPattern:
@@ -14,8 +15,10 @@ class TestPattern:
 
     __test__ = False  # not a pytest class
 
-    def __init__(self, width_mm: float, height_mm: float, lines: list[str]):
+    def __init__(self, width_mm: float, height_mm: float, lines: list[str],
+                 frame: Margins = Margins(*[FRAME_MM] * 4)):
         self.width_mm, self.height_mm, self.lines = width_mm, height_mm, lines
+        self.frame = frame
 
     def paint_text(self, painter: QPainter) -> None:
         painter.save()
@@ -26,20 +29,46 @@ class TestPattern:
         pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(QRectF(FRAME_MM, FRAME_MM, width - 2 * FRAME_MM, height - 2 * FRAME_MM))
+        frame = QRectF(QPointF(self.frame.left, self.frame.top),
+                       QPointF(width - self.frame.right, height - self.frame.bottom))
+        painter.drawRect(frame)
 
         # Rulers start at the label edge, so the first visible mark is the limit.
-        across, down = min(RULER_MM, width / 2 - 1), min(RULER_MM, height / 2 - 1)
-        side = min(9, width / 3)
-        self._ruler(painter, QPointF(0, height / 2), QPointF(1, 0), across)
-        self._ruler(painter, QPointF(width, height / 2), QPointF(-1, 0), across)
-        self._ruler(painter, QPointF(side, 0), QPointF(0, 1), down)
-        self._ruler(painter, QPointF(width - side, height), QPointF(0, -1), down)
+        def length(inset, size):
+            return min(max(RULER_MM, inset + 2), size / 2 - 1)
 
-        left = side + 2
-        self._text(painter, QRectF(left, FRAME_MM + 0.5, width - 2 * left,
-                                   height - 2 * FRAME_MM - 1))
+        first = min(self.frame.left + 6, width / 3)  # clear of the targets
+        last = width - min(self.frame.right + 6, width / 3)
+        self._ruler(painter, QPointF(0, height / 2), QPointF(1, 0),
+                    length(self.frame.left, width))
+        self._ruler(painter, QPointF(width, height / 2), QPointF(-1, 0),
+                    length(self.frame.right, width))
+        self._ruler(painter, QPointF(first, 0), QPointF(0, 1),
+                    length(self.frame.top, height))
+        self._ruler(painter, QPointF(last, height), QPointF(0, -1),
+                    length(self.frame.bottom, height))
+
+        for target in self.targets():
+            painter.drawEllipse(target, 1, 1)
+            painter.drawLine(target - QPointF(1.4, 0), target + QPointF(1.4, 0))
+            painter.drawLine(target - QPointF(0, 1.4), target + QPointF(0, 1.4))
+
+        left = max(first, width - last) + 2
+        self._text(painter, QRectF(left, frame.top() + 0.5, width - 2 * left,
+                                   frame.height() - 1))
         painter.restore()
+
+    def targets(self) -> list[QPointF]:
+        """Points of known position near the corners, to measure a photo by (mm).
+
+        The label's own corners are round, so they are no use for that.
+        """
+        if self.width_mm < 30 or self.height_mm < 20:
+            return []
+        left, top = self.frame.left + TARGET_MM, self.frame.top + TARGET_MM
+        right = self.width_mm - self.frame.right - TARGET_MM
+        bottom = self.height_mm - self.frame.bottom - TARGET_MM
+        return [QPointF(x, y) for x, y in ((left, top), (right, top), (right, bottom), (left, bottom))]
 
     @staticmethod
     def _ruler(painter, start: QPointF, inward: QPointF, length: float) -> None:
@@ -50,8 +79,10 @@ class TestPattern:
             at, half = start + inward * mm, 1.6 if mm == 5 else 0.8
             painter.drawLine(at - along * half, at + along * half)
             if mm == 5:
-                corner = at + QPointF(abs(along.x()) * 1.8 - abs(inward.x()),
-                                      abs(along.y()) * 1.7 - abs(inward.y()))
+                if inward.x():
+                    corner = at + QPointF(-1, 1.7)  # below the mark
+                else:  # beside it, on the side away from the target
+                    corner = at + QPointF(1.8 if inward.y() > 0 else -3.8, -1)
                 TestPattern._line(painter, QRectF(corner.x(), corner.y(), 2, 2), "5", 1.9)
 
     def _text(self, painter, area: QRectF) -> None:

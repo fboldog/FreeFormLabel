@@ -49,6 +49,9 @@ class Margins(NamedTuple):
     bottom: float
 
 
+DEFAULT_MARGINS = Margins(2.0, 2.0, 2.0, 2.0)
+
+
 class LabelText(QGraphicsTextItem):
     cursorMoved = Signal()
 
@@ -118,7 +121,7 @@ class LabelView(QGraphicsView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         self.width_mm, self.height_mm = 57.0, 32.0
-        self.margins = Margins(2.0, 2.0, 2.0, 2.0)
+        self.margins = DEFAULT_MARGINS
         self.valign = MIDDLE
         self.paper = self.scene().addRect(QRectF())
         self.paper.setBrush(QColor("white"))

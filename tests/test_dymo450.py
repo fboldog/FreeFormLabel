@@ -7,13 +7,14 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from PySide6.QtCore import QRectF, QSettings, Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtTest import QTest
 
 from freeformlabel import dymo450, printing
-from freeformlabel.app import PrintDialog
+from freeformlabel.app import MainWindow
 from freeformlabel.editor import MM
+from freeformlabel.printdialog import CalibrateDialog, PrintDialog
 from freeformlabel.testpattern import TestPattern
 from test_app import app, pick, type_text, window  # noqa: F401  (fixtures)
 
@@ -104,12 +105,7 @@ def test_which_printers_can_be_driven():
     assert not dymo450.media("11354", 40, 30).exact
 
 
-def test_dialog(window, tmp_path, monkeypatch):  # noqa: F811
-    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
-    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
-    ini = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "FreeformLabel",
-                    "FreeformLabel")
-    monkeypatch.setattr("freeformlabel.app.QSettings", lambda *args: ini)
+def test_dialog(window, monkeypatch):  # noqa: F811
     monkeypatch.setattr("freeformlabel.printing.installed_printers",
                         lambda: ["Laser", "DYMO direct"])
     monkeypatch.setattr(QPrinterInfo, "availablePrinterNames", lambda: ["Laser", "Far away"])
@@ -257,3 +253,104 @@ def test_smallest_margins_are_just_enough(window, code, shift):  # noqa: F811
 def test_smallest_margins_on_11354(window):  # noqa: F811
     stock = dymo450.media("11354", 57, 32)
     assert printing.smallest_margins(window.view, stock, (-0.4, -0.5)) == (1.4, 2.2, 0, 1.2)
+
+
+@pytest.fixture
+def direct(window, monkeypatch):  # noqa: F811
+    """Opens the print window for a LabelWriter; .sent collects what would be printed."""
+    monkeypatch.setattr("freeformlabel.printing.installed_printers", lambda: ["DYMO direct"])
+    monkeypatch.setattr("freeformlabel.printing.description",
+                        lambda name: name + " Generic / Text Only")
+
+    def open_dialog():
+        dialog = PrintDialog(window, window.view, window.size_combo.currentData())
+        dialog.calibrated.connect(window._use_margins)
+        return dialog
+
+    open_dialog.sent = []
+    monkeypatch.setattr(dymo450, "send", lambda printer, data: open_dialog.sent.append(data))
+    return open_dialog
+
+
+def calibrate(dialog, monkeypatch, gaps):
+    def fill_in(self):
+        for spin, gap in zip(self.gaps, gaps):
+            spin.setValue(gap)
+        return True
+
+    monkeypatch.setattr(CalibrateDialog, "exec", fill_in)
+    dialog.calibrate.click()
+
+
+def test_calibration(window, direct, monkeypatch):  # noqa: F811
+    type_text(window, "Hi")
+    dialog = direct()
+    calibrate(dialog, monkeypatch, (3.6, 3.3, 2.4, 2.2))  # left, top, right, bottom
+    assert dialog.shift() == pytest.approx((-0.6, -0.5), abs=0.051)
+    limits = printing.smallest_margins(window.view, dialog.current, dialog.shift())
+    assert window.view.margins == pytest.approx([mm + 0.3 for mm in limits])
+    assert not window.link_margins.isChecked()
+
+    # A second round starts from the first result.
+    before = dialog.shift()
+    calibrate(dialog, monkeypatch, (2.8, 3, 3.2, 3))
+    assert dialog.shift() == pytest.approx((before[0] + 0.2, before[1]))
+    calibrated = window.view.margins
+
+    # Remembered for this size only, also by a new window.
+    assert direct().shift() == dialog.shift()
+    pick(window, "99012")
+    assert window.view.margins == (2, 2, 2, 2) and direct().shift() == (0, 0)
+    pick(window, "11354")
+    assert window.view.margins == calibrated
+    assert MainWindow().view.margins == calibrated
+
+
+def test_calibration_warns_about_impossible_gaps(direct):
+    dialog = CalibrateDialog(direct())
+    assert "⚠" not in dialog.outcome.text()
+    dialog.gaps[0].setValue(5)
+    assert "left and right" in dialog.outcome.text()
+
+
+def test_whole_frame_prints_on_every_known_label(window, direct):  # noqa: F811
+    for code in dymo450.STOCK:
+        pick(window, code)
+        dialog = direct()
+        assert dialog.current.exact
+        limits = printing.smallest_margins(window.view, dialog.current)
+        assert all(inset >= limit + 0.5 for inset, limit in zip(dialog.frame(), limits)), code
+        assert dialog.print_pattern()
+    pick(window, "99010")
+    assert direct().frame() == (3, 3, 7, 3)
+
+
+@pytest.mark.parametrize("code", ["11354", "99010"])
+def test_position_survives_turning_the_label(window, direct, code):  # noqa: F811
+    """The paper must move the same way, whichever way up the label is written."""
+    pick(window, code)
+
+    class Dot:
+        def __init__(self):
+            self.width_mm, self.height_mm = window.view.width_mm, window.view.height_mm
+
+        def paint_text(self, painter):
+            painter.fillRect(QRectF((self.width_mm / 2 - 1) * MM, (self.height_mm / 2 - 1) * MM,
+                                    2 * MM, 2 * MM), Qt.GlobalColor.black)
+
+    def where():
+        dialog = direct()
+        return ink(decode(dymo450.encode(Dot(), dialog.current, shift_mm=dialog.shift()))[1][0])
+
+    centred = where()
+    dialog = direct()
+    dialog.right.setValue(1.5)
+    dialog.down.setValue(-0.7)
+    dialog.print_pattern()
+    moved = where()
+    assert moved != centred
+    window._rotate()
+    assert where() == pytest.approx(moved, abs=1)
+    direct().print_pattern()  # saving it again must not change it
+    window._rotate()
+    assert direct().shift() == (1.5, -0.7)
