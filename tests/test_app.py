@@ -5,11 +5,11 @@ import re
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QMarginsF, QMimeData, Qt
+from PySide6.QtCore import QMarginsF, QMimeData, QRect, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QTextFormat
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QToolBar
 
 from freeformlabel import printing
 from freeformlabel.app import MainWindow
@@ -445,3 +445,28 @@ def test_justified_text(window, tmp_path):
     window.halign[Qt.AlignmentFlag.AlignLeft].trigger()
     window.view.load_dict(data)
     assert window.doc.begin().blockFormat().alignment() & Qt.AlignmentFlag.AlignJustify
+
+
+def test_every_button_is_visible_with_a_wide_font(app, monkeypatch):
+    before = app.font()
+    font = app.font()
+    font.setPointSizeF(before.pointSizeF() * 1.25)
+    app.setFont(font)
+    try:
+        window = MainWindow()
+        screen = window.screen()
+        monkeypatch.setattr(type(screen), "availableGeometry", lambda self: QRect(0, 0, 3000, 2000))
+        window.show()
+        QTest.qWait(50)
+        for bar in window.findChildren(QToolBar):
+            assert bar.width() >= bar.sizeHint().width()
+            for action in bar.actions():
+                assert bar.widgetForAction(action).isVisible(), action.text()
+        assert window.width() > 1040
+        window.resize(900, 600)  # afterwards the size is the user's choice
+        window.hide()
+        window.show()
+        assert window.width() == 900
+        window.close()
+    finally:
+        app.setFont(before)

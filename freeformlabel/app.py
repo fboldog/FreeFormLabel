@@ -51,6 +51,7 @@ class MainWindow(QMainWindow):
         self.doc.setModified(False)
         self._update_title()
         self.resize(1040, 700)
+        self.toolbars_fitted = False
         self.view.focus_text()
 
     # --- construction -----------------------------------------------------
@@ -461,6 +462,14 @@ class MainWindow(QMainWindow):
         dialog.setDefaultSuffix(suffix.lstrip("."))
         dialog.selectFile(stem + suffix)
         return Path(dialog.selectedFiles()[0]) if dialog.exec() else None
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self.toolbars_fitted:  # the first time only: the fonts are known now
+            self.toolbars_fitted = True
+            needed = max(bar.sizeHint().width() for bar in self.findChildren(QToolBar))
+            screen = self.screen().availableGeometry().width()
+            self.resize(max(self.width(), min(needed + 10, screen)), self.height())
 
     def closeEvent(self, event):
         event.setAccepted(self._may_discard())
