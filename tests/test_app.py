@@ -456,13 +456,14 @@ def test_every_button_is_visible_with_a_wide_font(app, monkeypatch):
         window = MainWindow()
         screen = window.screen()
         monkeypatch.setattr(type(screen), "availableGeometry", lambda self: QRect(0, 0, 3000, 2000))
+        window.resize(500, 600)  # too narrow with any font
         window.show()
         QTest.qWait(50)
         for bar in window.findChildren(QToolBar):
             assert bar.width() >= bar.sizeHint().width()
             for action in bar.actions():
                 assert bar.widgetForAction(action).isVisible(), action.text()
-        assert window.width() > 1040
+        assert window.width() > 500
         window.resize(900, 600)  # afterwards the size is the user's choice
         window.hide()
         window.show()

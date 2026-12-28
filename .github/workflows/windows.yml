@@ -24,11 +24,12 @@ jobs:
 
       - name: Test
         shell: bash
-        run: uv run --locked --python 3.12 pytest -q -rs | tee "$RUNNER_TEMP/test.log"
+        run: uv run --locked --python 3.12 pytest -q -rfEs | tee "$RUNNER_TEMP/test.log"
         env:
           QT_QPA_PLATFORM: offscreen
           # Without a screen, Qt does not look for the Windows fonts by itself.
           QT_QPA_FONTDIR: C:\Windows\Fonts
+          COLUMNS: 300  # keeps the reasons of failures readable
 
       - name: Show failed tests on the run page
         if: failure()
@@ -59,7 +60,7 @@ jobs:
           if ($title -notlike "*FreeformLabel*") { throw "Unexpected window: '$title'" }
 
       - name: Check that the program can update itself
-        run: uv run --locked --python 3.12 pytest -q -rs tests/test_update.py -k real_program
+        run: uv run --locked --python 3.12 pytest -q -rfEs tests/test_update.py -k real_program
         env:
           FREEFORMLABEL_PROGRAM: dist/FreeformLabel
           QT_QPA_PLATFORM: offscreen
