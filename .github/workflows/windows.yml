@@ -31,11 +31,6 @@ jobs:
           QT_QPA_FONTDIR: C:\Windows\Fonts
           COLUMNS: 300  # keeps the reasons of failures readable
 
-      - name: Show failed tests on the run page
-        if: failure()
-        shell: bash
-        run: grep -E '^(FAILED|ERROR)' "$RUNNER_TEMP/test.log" | sed 's/^/::error::/' || true
-
       - name: Build
         run: >
           uv run --locked --python 3.12 --group build
@@ -60,10 +55,19 @@ jobs:
           if ($title -notlike "*FreeformLabel*") { throw "Unexpected window: '$title'" }
 
       - name: Check that the program can update itself
-        run: uv run --locked --python 3.12 pytest -q -rfEs tests/test_update.py -k real_program
+        shell: bash
+        run: >
+          uv run --locked --python 3.12 pytest -q -rfEs tests/test_update.py -k real_program
+          | tee -a "$RUNNER_TEMP/test.log"
         env:
           FREEFORMLABEL_PROGRAM: dist/FreeformLabel
           QT_QPA_PLATFORM: offscreen
+          COLUMNS: 300
+
+      - name: Show failed tests on the run page
+        if: failure()
+        shell: bash
+        run: grep -E '^(FAILED|ERROR)' "$RUNNER_TEMP/test.log" | sed 's/^/::error::/' || true
 
       - uses: actions/upload-artifact@v7
         with:

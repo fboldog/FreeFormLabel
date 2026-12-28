@@ -268,9 +268,9 @@ def test_real_program_replaces_itself(tmp_path):
         assert old.poll() is None
         helper = subprocess.Popen([str(new / program), update.FINISH, str(installed)],
                                   cwd=installed, start_new_session=True)
-        if windows:  # it must wait for the running program
-            time.sleep(8)
-            assert helper.poll() is None and old_library.exists()
+        time.sleep(8)  # it must wait for the running program
+        state = (helper.poll(), old_library.exists(), sorted(p.name for p in installed.iterdir()))
+        assert state[:2] == (None, True), state
         old.kill()
         old.wait()
         assert helper.wait(60) == 0

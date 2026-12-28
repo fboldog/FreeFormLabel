@@ -103,15 +103,19 @@ def unpack(archive: Path, folder: Path, program: str) -> Path:
 def replace(new: Path, installed: Path, program: str, patience: float = 60) -> None:
     """Put the new program in place of the installed one, or leave that as it was.
 
-    Windows does not allow this while the installed program runs, so keep trying.
+    Waits until no window of the installed program is open any more.
     """
-    names = (LIBRARIES, program)  # the libraries are what a running program blocks
+    names = (LIBRARIES, program)
     _remove_leftovers(installed, names)
     shutil.copytree(new / LIBRARIES, installed / f"{LIBRARIES}.new")
     shutil.copy2(new / program, installed / f"{program}.new")
     deadline = time.monotonic() + patience
     while True:
         try:
+            # Files of a running program can be renamed, even on Windows, but it would
+            # then load the wrong ones. Its program file cannot be opened for writing.
+            with open(installed / program, "r+b"):
+                pass
             _swap(installed, names)
             return
         except OSError:
